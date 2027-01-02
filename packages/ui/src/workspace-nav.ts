@@ -1,13 +1,14 @@
+import { type Message, msg } from "@larkcode/i18n";
 import { createContext, useCallback, useContext, useState } from "react";
 import type { DockPanelId } from "./layout-presets.js";
 
 /** Where a chunk's notes show: as cards in the code above the lines they explain, in a card beside it, or not at all. */
 export type NotesMode = "inline" | "beside" | "hidden";
 export const NOTES_MODES: readonly NotesMode[] = ["inline", "beside", "hidden"];
-export const NOTES_MODE_LABELS: Readonly<Record<NotesMode, string>> = {
-  inline: "In the code",
-  beside: "Beside",
-  hidden: "Hidden",
+export const NOTES_MODE_LABELS: Readonly<Record<NotesMode, Message>> = {
+  inline: msg("In the code"),
+  beside: msg("Beside"),
+  hidden: msg("Hidden"),
 };
 
 /** Where the window remembers how the user likes to read notes. */

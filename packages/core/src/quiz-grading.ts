@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { QuizQuestion, Verdict } from "@larkcode/schema";
 
 /** What each verdict adds to a round's score. */
@@ -17,11 +18,11 @@ export function parseResponse(
   raw: string,
 ): { ok: true; value: string } | { ok: false; error: string } {
   const text = raw.trim();
-  if (text === "") return { ok: false, error: "is empty" };
+  if (text === "") return { ok: false, error: t`is empty` };
   const index = choiceIndex(text, question.choices.length);
   const last = choiceLetter(question.choices.length - 1);
   return index === undefined
-    ? { ok: false, error: `must be one of the choices, A to ${last}` }
+    ? { ok: false, error: t`must be one of the choices, A to ${last}` }
     : { ok: true, value: choiceLetter(index) };
 }
 

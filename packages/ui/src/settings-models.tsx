@@ -1,3 +1,4 @@
+import { type Message, msg, t, textOf } from "@larkcode/i18n";
 import type { MethodParams, ModelCheckView, ModelListView } from "@larkcode/rpc";
 import {
   DEFAULT_SETUP_MODELS,
@@ -6,6 +7,7 @@ import {
   ProviderKindSchema,
   providerRegions,
   type Region,
+  ROLE_LABELS,
   type Role,
   RoleSchema,
   type SetupProvider,
@@ -24,28 +26,28 @@ import {
   withProvider,
 } from "./settings-form.js";
 
-const ROLE_HINTS: Readonly<Record<Role, string>> = {
-  planner: "Writes the High Level Design (HLD). Use your strongest model.",
-  chunker: "Writes the Low Level Design (LLD) and each chunk's code. Use a strong coding model.",
-  explainer: "Explains each chunk and suggests manual tests.",
-  reconciler: "Reviews your own edits.",
-  quizmaster: "Writes and grades quizzes.",
+const ROLE_HINTS: Readonly<Record<Role, Message>> = {
+  planner: msg("Writes the High Level Design (HLD). Use your strongest model."),
+  chunker: msg("Writes the Low Level Design (LLD) and each chunk's code. Use a strong coding model."),
+  explainer: msg("Explains each chunk and suggests manual tests."),
+  reconciler: msg("Reviews your own edits."),
+  quizmaster: msg("Writes and grades quizzes."),
 };
 
-const PROVIDER_LABELS: Readonly<Record<ModelFields["provider"], string>> = {
-  "": "Not set",
-  anthropic: "Anthropic",
-  openai: "OpenAI",
-  chatgpt: "ChatGPT plan",
-  google: "Google",
-  deepseek: "DeepSeek",
-  qwen: "Qwen (Alibaba Cloud)",
-  "alibaba-token-plan": "Alibaba Token Plan",
-  kimi: "Kimi (Moonshot AI)",
-  glm: "GLM (Z.ai / Zhipu)",
-  minimax: "MiniMax",
-  ollama: "Ollama (local)",
-  "openai-compatible": "OpenAI-compatible",
+const PROVIDER_LABELS: Readonly<Record<ModelFields["provider"], Message>> = {
+  "": msg("Not set"),
+  anthropic: msg("Anthropic"),
+  openai: msg("OpenAI"),
+  chatgpt: msg("ChatGPT plan"),
+  google: msg("Google"),
+  deepseek: msg("DeepSeek"),
+  qwen: msg("Qwen (Alibaba Cloud)"),
+  "alibaba-token-plan": msg("Alibaba Token Plan"),
+  kimi: msg("Kimi (Moonshot AI)"),
+  glm: msg("GLM (Z.ai / Zhipu)"),
+  minimax: msg("MiniMax"),
+  ollama: msg("Ollama (local)"),
+  "openai-compatible": msg("OpenAI-compatible"),
 };
 
 type Props = {
@@ -70,11 +72,8 @@ export function ModelsSection(props: Props) {
   const loadModels = useModelLists();
   return (
     <fieldset>
-      <legend>Models</legend>
-      <p className="muted">
-        API keys and your ChatGPT sign-in are set in API keys…, never here. A custom base URL asks for your OK before it
-        receives a key.
-      </p>
+      <legend>{t`Models`}</legend>
+      <p className="muted">{t`API keys and your ChatGPT sign-in are set in API keys…, never here. A custom base URL asks for your OK before it receives a key.`}</p>
       <EveryRoleRow
         loadModels={loadModels}
         model={everyRoleModel}
@@ -133,9 +132,9 @@ function sameForEveryRole(fields: ModelFields): Record<Role, ModelFields> {
   return { planner: fields, chunker: fields, explainer: fields, reconciler: fields, quizmaster: fields };
 }
 
-const REGION_LABELS: Readonly<Record<Region, string>> = {
-  global: "Global (international)",
-  china: "Mainland China",
+const REGION_LABELS: Readonly<Record<Region, Message>> = {
+  global: msg("Global (international)"),
+  china: msg("Mainland China"),
 };
 
 /**
@@ -159,13 +158,14 @@ function EveryRoleRow({
   const chosenRegion = regions.includes(region) ? region : "global";
   const source = toModelSource(provider, chosenRegion === "global" ? "" : PROVIDER_ENDPOINTS[provider]?.[chosenRegion]);
   return (
-    <section className="model-row" aria-label="every role">
+    <section className="model-row" aria-label={t`every role`}>
       <h3>
-        Every role <span className="muted">Start every role on one provider's model, then fine-tune below.</span>
+        {t`Every role`}{" "}
+        <span className="muted">{t`Start every role on one provider's model, then fine-tune below.`}</span>
       </h3>
       <div className="settings-grid">
         <SelectField
-          label="Provider for every role"
+          label={t`Provider for every role`}
           value={provider}
           options={SetupProviderSchema.options}
           labels={PROVIDER_LABELS}
@@ -175,7 +175,7 @@ function EveryRoleRow({
           }}
         />
         <ModelField
-          label="Model for every role"
+          label={t`Model for every role`}
           value={model}
           placeholder={DEFAULT_SETUP_MODELS[provider]}
           source={JSON.stringify(source)}
@@ -184,7 +184,7 @@ function EveryRoleRow({
         />
         {regions.length > 1 ? (
           <SelectField
-            label="Region"
+            label={t`Region`}
             value={region}
             options={regions}
             labels={REGION_LABELS}
@@ -195,19 +195,21 @@ function EveryRoleRow({
           />
         ) : null}
       </div>
-      <button type="button" className="link-button" onClick={() => onApply(provider, model, chosenRegion)}>
-        Use for every role
-      </button>
+      <button
+        type="button"
+        className="link-button"
+        onClick={() => onApply(provider, model, chosenRegion)}
+      >{t`Use for every role`}</button>
     </section>
   );
 }
 
-const EFFORT_LABELS: Readonly<Record<string, string>> = {
-  "": "automatic",
-  low: "low: quick and cheap",
-  medium: "medium",
-  high: "high: slower, more careful",
-  max: "max: slowest, costs most",
+const EFFORT_LABELS: Readonly<Record<string, Message>> = {
+  "": msg("automatic"),
+  low: msg("low: quick and cheap"),
+  medium: msg("medium"),
+  high: msg("high: slower, more careful"),
+  max: msg("max: slowest, costs most"),
 };
 
 type ModelRowProps = {
@@ -228,13 +230,13 @@ function ModelRow({ role, fields, loadModels, errors, onChange, onUseForEveryRol
   const source = toModelSource(fields.provider || "anthropic", fields.baseUrl, fields.apiKeyEnv);
   const change = (changes: Partial<ModelFields>) => onChange({ ...fields, ...changes });
   return (
-    <section className="model-row" aria-label={`${role} model`}>
+    <section className="model-row" aria-label={t`${textOf(ROLE_LABELS[role])} model`}>
       <h3>
-        {role} <span className="muted">{ROLE_HINTS[role]}</span>
+        {textOf(ROLE_LABELS[role])} <span className="muted">{textOf(ROLE_HINTS[role])}</span>
       </h3>
       <div className="settings-grid">
         <SelectField
-          label="Provider"
+          label={t`Provider`}
           value={fields.provider}
           options={["", ...ProviderKindSchema.options]}
           labels={PROVIDER_LABELS}
@@ -243,10 +245,10 @@ function ModelRow({ role, fields, loadModels, errors, onChange, onUseForEveryRol
           }}
         />
         <ModelField
-          label="Model name"
+          label={t`Model name`}
           value={fields.model}
           disabled={!isSet}
-          placeholder="such as claude-sonnet-5-5"
+          placeholder={t`such as claude-sonnet-5-5`}
           source={JSON.stringify(source)}
           loadModels={() => loadModels(source)}
           error={errors[`${key}.model`]}
@@ -254,7 +256,7 @@ function ModelRow({ role, fields, loadModels, errors, onChange, onUseForEveryRol
         />
         {isChatGpt ? null : (
           <TextField
-            label="Base URL"
+            label={t`Base URL`}
             value={fields.baseUrl}
             disabled={!isSet}
             placeholder={baseUrlPlaceholder(fields.provider)}
@@ -265,37 +267,37 @@ function ModelRow({ role, fields, loadModels, errors, onChange, onUseForEveryRol
       </div>
       {isSet ? (
         <details>
-          <summary>More options</summary>
+          <summary>{t`More options`}</summary>
           <div className="settings-grid">
             {isChatGpt ? null : (
               <TextField
-                label="API key variable"
+                label={t`API key variable`}
                 value={fields.apiKeyEnv}
-                placeholder="provider's default"
+                placeholder={t`provider's default`}
                 error={errors[`${key}.apiKeyEnv`]}
                 onChange={(apiKeyEnv) => change({ apiKeyEnv })}
               />
             )}
             <TextField
-              label="Context window (tokens)"
+              label={t`Context window (tokens)`}
               value={fields.maxContext}
               inputMode="numeric"
-              placeholder="what the provider lists"
+              placeholder={t`what the provider lists`}
               error={errors[`${key}.maxContext`]}
               onChange={(maxContext) => change({ maxContext })}
             />
             {isChatGpt ? null : (
               <TextField
-                label="Output limit (tokens)"
+                label={t`Output limit (tokens)`}
                 value={fields.maxOutputTokens}
                 inputMode="numeric"
-                placeholder="provider's default"
+                placeholder={t`provider's default`}
                 error={errors[`${key}.maxOutputTokens`]}
                 onChange={(maxOutputTokens) => change({ maxOutputTokens })}
               />
             )}
             <SelectField
-              label="Thinking effort"
+              label={t`Thinking effort`}
               value={fields.effort}
               options={["", ...ThinkingEffortSchema.options]}
               labels={EFFORT_LABELS}
@@ -304,9 +306,11 @@ function ModelRow({ role, fields, loadModels, errors, onChange, onUseForEveryRol
           </div>
         </details>
       ) : null}
-      <button type="button" className="link-button" onClick={onUseForEveryRole}>
-        Use this model for every role
-      </button>
+      <button
+        type="button"
+        className="link-button"
+        onClick={onUseForEveryRole}
+      >{t`Use this model for every role`}</button>
     </section>
   );
 }
@@ -322,14 +326,16 @@ function ModelTest({ hasUnsavedModels }: { hasUnsavedModels: boolean }) {
     setFailed(tested === undefined);
   };
   return (
-    <section className="model-test" aria-label="model test">
-      <button type="button" onClick={() => void test()} disabled={state.busy !== undefined || hasUnsavedModels}>
-        Test saved models
-      </button>{" "}
+    <section className="model-test" aria-label={t`model test`}>
+      <button
+        type="button"
+        onClick={() => void test()}
+        disabled={state.busy !== undefined || hasUnsavedModels}
+      >{t`Test saved models`}</button>{" "}
       <span className="muted">
         {hasUnsavedModels
-          ? "Save first to test the models as changed."
-          : "Sends a small sample prompt to each model, using your API keys."}
+          ? t`Save first to test the models as changed.`
+          : t`Sends a small sample prompt to each model, using your API keys.`}
       </span>
       {hasFailed && state.error ? (
         <p role="alert" className="error-text">
@@ -341,7 +347,7 @@ function ModelTest({ hasUnsavedModels }: { hasUnsavedModels: boolean }) {
           {results.map((result) => (
             <li key={result.model} className={result.passed ? "passed" : "failed"}>
               <strong>
-                {result.passed ? "Passed" : "Failed"}: {result.model}
+                {result.passed ? t`Passed` : t`Failed`}: {result.model}
               </strong>{" "}
               <span className="muted">({result.roles.join(", ")})</span>
               {result.details.map((detail) => (
@@ -357,7 +363,7 @@ function ModelTest({ hasUnsavedModels }: { hasUnsavedModels: boolean }) {
 
 /** What an empty Base URL means for `provider`: required, its own global endpoint, or simply optional. */
 function baseUrlPlaceholder(provider: ModelFields["provider"]): string {
-  if (provider === "openai-compatible") return "required";
+  if (provider === "openai-compatible") return t`required`;
   const global = provider === "" ? undefined : PROVIDER_ENDPOINTS[provider]?.global;
-  return global ? `optional (default ${global})` : "optional";
+  return global ? t`optional (default ${global})` : t`optional`;
 }

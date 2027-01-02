@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { ChatContextView } from "@larkcode/rpc";
 import { useEffect, useId, useRef, useState } from "react";
 import { Alert, Close, FileIcon, Folder, Paperclip, Repo } from "../icons.js";
@@ -86,20 +87,20 @@ export function AttachMenu({
 
   const options = [
     {
-      label: "Files…",
-      description: "Images or text files for this message. You can also paste or drop them.",
+      label: t`Files…`,
+      description: t`Images or text files for this message. You can also paste or drop them.`,
       icon: <FileIcon size={14} />,
       onChoose: onFiles,
     },
     {
-      label: "Folder…",
-      description: "A folder on this computer the chat can read, for every message in this project.",
+      label: t`Folder…`,
+      description: t`A folder on this computer the chat can read, for every message in this project.`,
       icon: <Folder size={14} />,
       onChoose: onFolder,
     },
     {
-      label: "GitHub repository…",
-      description: "A repository the chat can read for context. Private ones need a GitHub token.",
+      label: t`GitHub repository…`,
+      description: t`A repository the chat can read for context. Private ones need a GitHub token.`,
       icon: <Repo size={14} />,
       onChoose: onRepository,
     },
@@ -110,11 +111,11 @@ export function AttachMenu({
       <button
         type="button"
         className="ghost composer-attach"
-        aria-label="Attach"
+        aria-label={t`Attach`}
         aria-haspopup="menu"
         aria-expanded={isOpen}
         aria-controls={isOpen ? menuId : undefined}
-        title="Attach files, a folder or a GitHub repository"
+        title={t`Attach files, a folder or a GitHub repository`}
         onClick={() => setOpen(!isOpen)}
         onKeyDown={(event) => {
           if (event.key === "Escape") setOpen(false);
@@ -123,7 +124,7 @@ export function AttachMenu({
         <Paperclip size={14} />
       </button>
       {isOpen ? (
-        <div className="mode-popover" role="menu" id={menuId} aria-label="Attach">
+        <div className="mode-popover" role="menu" id={menuId} aria-label={t`Attach`}>
           {options.map((option) => (
             <button
               key={option.label}
@@ -170,7 +171,7 @@ export function ChatContextBar({
   return (
     <div className="chat-context">
       {hasContext ? (
-        <ul className="attachment-list chat-context-list" aria-label="Attached for context">
+        <ul className="attachment-list chat-context-list" aria-label={t`Attached for context`}>
           {context.folders.map((folder) => (
             <li key={`folder:${folder}`} className="attachment-chip context-chip" title={shortPath(folder)}>
               <span className="attachment-icon">
@@ -180,7 +181,7 @@ export function ChatContextBar({
               <button
                 type="button"
                 className="ghost attachment-remove"
-                aria-label={`Detach the folder ${shortPath(folder)}`}
+                aria-label={t`Detach the folder ${shortPath(folder)}`}
                 onClick={() => void detach(folder)}
               >
                 <Close size={12} />
@@ -188,7 +189,7 @@ export function ChatContextBar({
             </li>
           ))}
           {context.repositories.map((repository) => (
-            <li key={`repo:${repository}`} className="attachment-chip context-chip" title={`GitHub: ${repository}`}>
+            <li key={`repo:${repository}`} className="attachment-chip context-chip" title={t`GitHub: ${repository}`}>
               <span className="attachment-icon">
                 <Repo size={13} />
               </span>
@@ -196,7 +197,7 @@ export function ChatContextBar({
               <button
                 type="button"
                 className="ghost attachment-remove"
-                aria-label={`Detach the repository ${repository}`}
+                aria-label={t`Detach the repository ${repository}`}
                 onClick={() => void detach(repository)}
               >
                 <Close size={12} />
@@ -220,9 +221,7 @@ export function ChatContextBar({
         <p role="alert" className="attachment-error">
           <Alert size={12} />
           <span>{error}</span>
-          <button type="button" className="ghost" onClick={dismissError}>
-            Dismiss
-          </button>
+          <button type="button" className="ghost" onClick={dismissError}>{t`Dismiss`}</button>
         </p>
       ) : null}
     </div>
@@ -251,14 +250,14 @@ function RepositoryForm({
   };
   return (
     // Not a <form>: it sits inside the chat box's form, and nested forms aren't allowed.
-    <fieldset className="repository-form" aria-label="Attach a GitHub repository">
-      <label htmlFor={fieldId}>GitHub repository</label>
+    <fieldset className="repository-form" aria-label={t`Attach a GitHub repository`}>
+      <label htmlFor={fieldId}>{t`GitHub repository`}</label>
       <input
         id={fieldId}
         // biome-ignore lint/a11y/noAutofocus: the user just chose to attach a repository, so they type its name next.
         autoFocus
         spellCheck={false}
-        placeholder="owner/repo, owner/repo@branch or its github.com address"
+        placeholder={t`owner/repo, owner/repo@branch or its github.com address`}
         value={value}
         onChange={(event) => setValue(event.target.value)}
         onKeyDown={(event) => {
@@ -275,11 +274,9 @@ function RepositoryForm({
         disabled={isChecking || value.trim().length < 3}
         onClick={(event) => void submit(event)}
       >
-        {isChecking ? "Checking…" : "Attach"}
+        {isChecking ? t`Checking…` : t`Attach`}
       </button>
-      <button type="button" className="ghost" onClick={onCancel}>
-        Cancel
-      </button>
+      <button type="button" className="ghost" onClick={onCancel}>{t`Cancel`}</button>
     </fieldset>
   );
 }

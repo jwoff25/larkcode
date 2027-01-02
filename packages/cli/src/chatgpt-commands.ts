@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { parseArgs } from "node:util";
 import { ChatGptAccount, defaultChatGptFile, LarkCodeError } from "@larkcode/core";
+import { t } from "@larkcode/i18n";
 import { CHATGPT_USAGE_URL } from "@larkcode/providers";
 import type { Io } from "./io.js";
 
@@ -15,8 +16,8 @@ export async function chatGptCommand(args: string[], io: Io): Promise<number> {
     options: { "new-account": { type: "boolean", default: false } },
   });
   const [action = "status", extra] = positionals;
-  if (extra !== undefined) throw new LarkCodeError(`chatgpt ${action} takes nothing after it`);
-  if (values["new-account"] && action !== "signin") throw new LarkCodeError("--new-account goes with chatgpt signin");
+  if (extra !== undefined) throw new LarkCodeError(t`chatgpt ${action} takes nothing after it`);
+  if (values["new-account"] && action !== "signin") throw new LarkCodeError(t`--new-account goes with chatgpt signin`);
   switch (action) {
     case "status":
       return showStatus(io);
@@ -28,7 +29,7 @@ export async function chatGptCommand(args: string[], io: Io): Promise<number> {
     case "models":
       return listModels(io);
     default:
-      throw new LarkCodeError(`Unknown chatgpt action: ${action}. Use signin, signout or models.`);
+      throw new LarkCodeError(t`Unknown chatgpt action: ${action}. Use signin, signout or models.`);
   }
 }
 
@@ -38,32 +39,34 @@ export async function signInToChatGpt(io: Io, options: { useNewAccount?: boolean
     ...options,
     signal: io.signal,
     openBrowser: async (url) => {
-      io.out("Finish signing in to ChatGPT in your browser. If it didn't open, go to:");
+      io.out(t`Finish signing in to ChatGPT in your browser. If it didn't open, go to:`);
       io.out(url);
       // The address is on screen, so a browser that can't be opened from here doesn't stop the sign-in.
       await io.openBrowser?.(url).catch(() => undefined);
     },
   });
-  io.out(`Signed in to ChatGPT${status.email ? ` as ${status.email}` : ""}.`);
-  io.out(`Models you run on it count toward your ChatGPT plan's limits. Manage usage: ${CHATGPT_USAGE_URL}`);
-  io.out('Put a project on it with "larkcode models chatgpt".');
+  io.out(t`Signed in to ChatGPT${status.email ? t` as ${status.email}` : ""}.`);
+  io.out(t`Models you run on it count toward your ChatGPT plan's limits. Manage usage: ${CHATGPT_USAGE_URL}`);
+  io.out(t`Put a project on it with "larkcode models chatgpt".`);
 }
 
 async function showStatus(io: Io): Promise<number> {
   const { isSignedIn, email } = await account(io).status();
   if (isSignedIn) {
-    io.out(`ChatGPT: signed in${email ? ` as ${email}` : ""}. Manage usage: ${CHATGPT_USAGE_URL}`);
+    io.out(t`ChatGPT: signed in${email ? t` as ${email}` : ""}. Manage usage: ${CHATGPT_USAGE_URL}`);
   } else {
-    io.out('ChatGPT: not signed in. Run "larkcode chatgpt signin" to use your Plus or Pro plan.');
+    io.out(t`ChatGPT: not signed in. Run "larkcode chatgpt signin" to use your Plus or Pro plan.`);
   }
   return 0;
 }
 
 async function signOut(io: Io): Promise<number> {
   const { isConfirmed } = await account(io).signOut();
-  io.out("Signed out of ChatGPT.");
+  io.out(t`Signed out of ChatGPT.`);
   if (!isConfirmed) {
-    io.out("ChatGPT couldn't be told. To be sure, disconnect LarkCode in ChatGPT under Settings > Security and login.");
+    io.out(
+      t`ChatGPT couldn't be told. To be sure, disconnect LarkCode in ChatGPT under Settings > Security and login.`,
+    );
   }
   return 0;
 }
@@ -72,7 +75,7 @@ async function listModels(io: Io): Promise<number> {
   const models = await account(io).models();
   const width = Math.max(0, ...models.map((model) => model.id.length));
   for (const model of models) io.out(`${model.id.padEnd(width)}  ${model.name}`);
-  io.out('Use one with "larkcode models chatgpt --model <id>".');
+  io.out(t`Use one with "larkcode models chatgpt --model <id>".`);
   return 0;
 }
 

@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { ModelProvider, StoppedThinking, TokenUsage } from "@larkcode/providers";
 import { modelName, narrate } from "./activity.js";
 import { formatTokens } from "./token-usage.js";
@@ -46,9 +47,7 @@ export class LoopSpending {
     if (this.hasTold) return;
     this.hasTold = true;
     narrate(
-      `This chunk has used ${formatTokens(this.uncachedTokens)} input tokens at full price, because ` +
-        `${modelName(this.provider.id)}'s provider isn't reusing much of what it has already read. To save your ` +
-        "tokens, I'm having the model finish in one go instead of step by step.",
+      t`This chunk has used ${formatTokens(this.uncachedTokens)} input tokens at full price, because ${modelName(this.provider.id)}'s provider isn't reusing much of what it has already read. To save your tokens, I'm having the model finish in one go instead of step by step.`,
     );
   }
 }

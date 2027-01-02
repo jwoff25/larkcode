@@ -1,3 +1,4 @@
+import { t, textOf } from "@larkcode/i18n";
 import type { BrowsableFileView, BrowsedFileView } from "@larkcode/rpc";
 import { fileKind, isNewFile, type MarginNote, type Plan } from "@larkcode/schema";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -5,6 +6,7 @@ import { AnnotatedCode, type CodeRow } from "../annotated-code.js";
 import { FILE_KIND_LABELS, fileKindClass } from "../file-kinds.js";
 import { ChevronDown, ChevronRight, FileIcon, Folder } from "../icons.js";
 import { NewFileTag } from "../new-file-tag.js";
+import { rich } from "../rich.js";
 import { useHarness, useSessionContext } from "../session-context.js";
 import type { SessionControls } from "../use-session.js";
 import { useTokens } from "../use-tokens.js";
@@ -56,9 +58,9 @@ export function buildTree(files: readonly BrowsableFileView[]): TreeNode[] {
 
 /** Where each note came from, for its caption: the chunk's title while the plan still has it. */
 function noteSource(note: MarginNote, plan: Pick<Plan, "chunks">): string {
-  if (note.source !== "chunk") return "From explain mode";
+  if (note.source !== "chunk") return t`From explain mode`;
   const title = note.chunkId === undefined ? undefined : plan.chunks.find((c) => c.id === note.chunkId)?.title;
-  return title === undefined ? "From an earlier chunk" : `From “${title}”`;
+  return title === undefined ? t`From an earlier chunk` : t`From “${title}”`;
 }
 
 /**
@@ -110,23 +112,19 @@ export function CodePanel() {
 
   return (
     <div className="panel code-browser">
-      <nav className="code-tree" aria-label="Project files">
+      <nav className="code-tree" aria-label={t`Project files`}>
         <div className="code-tree-toolbar">
-          <span className="muted">
-            {noteTotal} margin note{noteTotal === 1 ? "" : "s"}
-          </span>
-          <button type="button" className="ghost" onClick={() => setReloads((n) => n + 1)}>
-            Refresh
-          </button>
+          <span className="muted">{marginNotes(noteTotal)}</span>
+          <button type="button" className="ghost" onClick={() => setReloads((n) => n + 1)}>{t`Refresh`}</button>
         </div>
         <label className="code-tree-filter">
           <input type="checkbox" checked={onlyNoted} onChange={(event) => setOnlyNoted(event.target.checked)} />
-          Only files with notes
+          {t`Only files with notes`}
         </label>
         {error ? <p className="panel-error">{error}</p> : null}
-        {files === undefined && !error ? <p className="muted">Reading the project…</p> : null}
+        {files === undefined && !error ? <p className="muted">{t`Reading the project…`}</p> : null}
         {files !== undefined && shown.length === 0 ? (
-          <p className="muted">{onlyNoted ? "No file has margin notes yet." : "The project has no files yet."}</p>
+          <p className="muted">{onlyNoted ? t`No file has margin notes yet.` : t`The project has no files yet.`}</p>
         ) : null}
         <ul className="code-tree-list">
           {tree.map((node) => (
@@ -146,11 +144,8 @@ export function CodePanel() {
           <FileView key={selected} path={selected} read={read} reloads={reloads} view={harness} />
         ) : (
           <div className="panel-empty">
-            <p>Pick a file to read it.</p>
-            <p className="muted">
-              Explanations stay beside the code here after a chunk is approved, and explain mode adds more. A note
-              disappears when the code it explains changes.
-            </p>
+            <p>{t`Pick a file to read it.`}</p>
+            <p className="muted">{t`Explanations stay beside the code here after a chunk is approved, and explain mode adds more. A note disappears when the code it explains changes.`}</p>
           </div>
         )}
       </div>
@@ -182,7 +177,7 @@ function TreeItem({
           type="button"
           className={`code-tree-row ${fileKindClass(node.path)}${node.path === selected ? " is-selected" : ""}`}
           style={indent}
-          title={`${node.path} (${FILE_KIND_LABELS[fileKind(node.path)]})`}
+          title={`${node.path} (${textOf(FILE_KIND_LABELS[fileKind(node.path)])})`}
           aria-current={node.path === selected ? "true" : undefined}
           onClick={() => onSelect(node.path)}
         >
@@ -278,26 +273,24 @@ function FileView({
   );
 
   if (error) return <p className="panel-error">{error}</p>;
-  if (!file) return <p className="muted">Opening {path}…</p>;
+  if (!file) return <p className="muted">{rich`Opening ${path}…`}</p>;
   const notes = file.notes;
   return (
     <>
       <div className="toolbar code-file-header">
         <strong className={`code-file-path ${fileKindClass(path)}`}>{path}</strong>
-        <span className="muted">
-          {notes.length === 0 ? "No margin notes" : `${notes.length} margin note${notes.length === 1 ? "" : "s"}`}
-        </span>
+        <span className="muted">{notes.length === 0 ? t`No margin notes` : marginNotes(notes.length)}</span>
         {notes.length > 0 ? <NotesToggle /> : null}
       </div>
       {file.summary ? (
         <FileSummaryCard
           file={path}
           summary={file.summary.text}
-          note={file.summary.isCurrent ? undefined : "The file has changed since this was written"}
+          note={file.summary.isCurrent ? undefined : t`The file has changed since this was written`}
         />
       ) : null}
       {content === null ? (
-        <p className="muted">This file is binary or too large to show.</p>
+        <p className="muted">{t`This file is binary or too large to show.`}</p>
       ) : (
         <AnnotatedCode
           file={path}
@@ -314,4 +307,8 @@ function FileView({
       )}
     </>
   );
+}
+
+function marginNotes(count: number): string {
+  return count === 1 ? t`1 margin note` : t`${count} margin notes`;
 }

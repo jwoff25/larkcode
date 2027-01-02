@@ -1,5 +1,6 @@
 import { copyFile, mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { type TextTag, t, translator } from "@larkcode/i18n";
 import type { MessageImage, ModelProvider } from "@larkcode/providers";
 import {
   BigRequestPlaceSchema,
@@ -60,6 +61,7 @@ import {
 } from "./chat-tools.js";
 import { SMALL_CHANGE_MAX_LINES } from "./chunk-plan.js";
 import { promptAllowance } from "./context-window.js";
+import { conversationLanguage } from "./document-language.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import type { PageRenderer } from "./page-audit.js";
@@ -433,7 +435,7 @@ function changeMidTask(base: Omit<TriageResult, "route">, message: string): Tria
       ...base,
       route: "session",
       move: { action: "fix-chunk", chunkId: null, note },
-      reply: `${triage.assessment.trim()}\n\nI'm fixing it in the chunk on show: I'll write the chunk again with the fix and show it to you.`,
+      reply: t`${triage.assessment.trim()}\n\nI'm fixing it in the chunk on show: I'll write the chunk again with the fix and show it to you.`,
     };
   }
   const refusal = checkSessionAction("queue-plan", facts);
@@ -593,13 +595,13 @@ export type StartNewTaskOptions = SessionOptions;
  * @throws LarkCodeError at any other phase.
  */
 export async function startNewTask(projectRoot: string, options: StartNewTaskOptions = {}): Promise<boolean> {
-  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "start a new task");
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), t`start a new task`);
   const root = resolve(projectRoot);
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);
   const cursor = await store.readCursor();
   if (cursor.phase === "SPEC") return false;
-  requirePhase(cursor, ["DONE"], "start a new task");
+  requirePhase(cursor, ["DONE"], t`start a new task`);
   await keepFinishedTask(store, now());
   await keepForNextPlan(store);
   await Promise.all([
@@ -666,10 +668,10 @@ export async function startSplitChange(
   request: string,
   options: SplitChangeOptions,
 ): Promise<SplitChangeResult> {
-  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "split a request into chunks");
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), t`split a request into chunks`);
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
-  requirePhase(await store.readCursor(), ["SPEC"], "split a request into chunks");
+  requirePhase(await store.readCursor(), ["SPEC"], t`split a request into chunks`);
   const common = { now: options.now, signal: options.signal, checkCache: options.checkCache };
   const { draft } = await writeSpec(
     root,
@@ -724,10 +726,10 @@ export async function startSmallChange(
 ): Promise<PlanChunk> {
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
-  await assertNotReadOnly(store, "start a small change");
+  await assertNotReadOnly(store, t`start a small change`);
   const now = options.now ?? (() => new Date());
   const cursor = await store.readCursor();
-  requirePhase(cursor, ["SPEC"], "start a small change");
+  requirePhase(cursor, ["SPEC"], t`start a small change`);
   const config = await store.readConfig();
   const title = change?.title.trim() || requestTitle(request);
   const brief = change?.brief.trim() || request.trim();
@@ -738,7 +740,7 @@ export async function startSmallChange(
     files: usableFiles(change?.files ?? []),
     estLines: estimatedLines,
     dependsOn: [],
-    verify: change?.verify.trim() || "Try what you asked for and check that it works.",
+    verify: change?.verify.trim() || t`Try what you asked for and check that it works.`,
     status: "pending",
     attempts: [],
     boilerplate: false,
@@ -746,7 +748,7 @@ export async function startSmallChange(
   };
   await Promise.all([
     store.writeText(HARNESS_FILES.request, `${request.trim()}\n`),
-    store.writeText(HARNESS_FILES.spec, renderBrief(title, request, brief)),
+    store.writeText(HARNESS_FILES.spec, renderBrief(title, request, brief, translator(conversationLanguage(config)))),
     // The skills chosen for an earlier task don't belong to this one.
     store.writeActiveSkills({ active: [] }),
     ...(config.checks === undefined && change?.checks ? [store.writeConfig({ ...config, checks: change.checks })] : []),
@@ -767,13 +769,13 @@ export async function startSmallChange(
 }
 
 /** The brief as `spec.md`: the user's own words, then what the planner made of them. */
-function renderBrief(title: string, request: string, brief: string): string {
+function renderBrief(title: string, request: string, brief: string, say: TextTag): string {
   const asked = request.trim();
   return [
     `# ${title}`,
-    "_A small change, done in one chunk without a design or a plan._",
-    `## What you asked for\n\n${asked}`,
-    ...(brief === asked ? [] : [`## What it takes\n\n${brief}`]),
+    `_${say`A small change, done in one chunk without a design or a plan.`}_`,
+    `${say`## What you asked for`}\n\n${asked}`,
+    ...(brief === asked ? [] : [`${say`## What it takes`}\n\n${brief}`]),
   ]
     .join("\n\n")
     .concat("\n");
@@ -938,7 +940,7 @@ export async function takeChatOffer(projectRoot: string, turnId: string, choice:
   const turn = chat.turns.find((t) => t.id === turnId);
   const offer = turn?.offer;
   if (offer?.status !== "open") {
-    throw new LarkCodeError("That offer isn't open any more. Send the request again to start over.");
+    throw new LarkCodeError(t`That offer isn't open any more. Send the request again to start over.`);
   }
   const { request, change } = offer;
   await store.writeChat({

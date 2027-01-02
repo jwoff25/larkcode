@@ -1,10 +1,12 @@
-import { type CodeSelection, describeCodeSelection } from "@larkcode/schema";
+import { type Message, msg, t, textOf } from "@larkcode/i18n";
+import type { CodeSelection } from "@larkcode/schema";
 import { Fragment, type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { annotationsAtLine, type CodeNote, describeRange, type IndexedAnnotation } from "./annotations.js";
 import { Markdown } from "./chat/markdown.js";
-import { type RowSelection, type SelectionResult, selectionFromRows } from "./code-selection.js";
+import { type RowSelection, type SelectionResult, selectionFromRows, selectionLabel } from "./code-selection.js";
 import type { CodeToken } from "./highlight.js";
 import { Close, Question } from "./icons.js";
+import { rich } from "./rich.js";
 import { TokenText } from "./token-text.js";
 import type { NotesMode } from "./workspace-nav.js";
 import { wrapIndent } from "./wrap-indent.js";
@@ -46,13 +48,13 @@ type Props = {
 };
 
 /** What each kind of note is called where it is shown. */
-export const KIND_LABELS: Readonly<Record<CodeNote["kind"], string>> = {
-  block: "Note",
-  line: "Line note",
-  why: "Why",
-  warning: "Watch out",
-  test: "Unit test",
-  tested: "Tested",
+export const KIND_LABELS: Readonly<Record<CodeNote["kind"], Message>> = {
+  block: msg("Note"),
+  line: msg("Line note"),
+  why: msg("Why"),
+  warning: msg("Watch out"),
+  test: msg("Unit test"),
+  tested: msg("Tested"),
 };
 
 /**
@@ -148,14 +150,14 @@ export function AnnotatedCode({
   return (
     <div className={`annotated-code notes-${notesMode}`}>
       {isBeside ? (
-        <aside className="note-card" aria-live="polite" aria-label={`Notes for ${file}`}>
+        <aside className="note-card" aria-live="polite" aria-label={t`Notes for ${file}`}>
           {selectionBar}
           {activeNotes.length === 0 ? (
             <p className="muted">
               {annotations.length === 0
-                ? "This file has no notes."
-                : "Hover over a marked line to see its note. Click to pin it."}
-              {onAsk && !asked ? " Select lines to ask LarkCode about them." : ""}
+                ? t`This file has no notes.`
+                : t`Hover over a marked line to see its note. Click to pin it.`}
+              {onAsk && !asked ? ` ${t`Select lines to ask LarkCode about them.`}` : ""}
             </p>
           ) : (
             activeNotes.map(({ index, annotation }) => {
@@ -164,8 +166,8 @@ export function AnnotatedCode({
               return (
                 <div key={index} className={`note note-${annotation.kind}`}>
                   <strong>
-                    {KIND_LABELS[annotation.kind]}, {describeRange(annotation.range)}
-                    {pinnedLine !== undefined ? " (pinned)" : ""}
+                    {textOf(KIND_LABELS[annotation.kind])}, {describeRange(annotation.range)}
+                    {pinnedLine !== undefined ? ` ${t`(pinned)`}` : ""}
                   </strong>
                   {caption ? <span className="note-caption">{caption}</span> : null}
                   <div className="markdown note-text">
@@ -225,7 +227,7 @@ export function AnnotatedCode({
                         <button
                           type="button"
                           className="note-marker"
-                          aria-label={`Note for line ${row.newLine}`}
+                          aria-label={t`Note for line ${row.newLine}`}
                           aria-pressed={pinnedLine === row.newLine}
                           onFocus={show}
                           onBlur={() => setHoveredLine(undefined)}
@@ -274,9 +276,13 @@ function InlineNote({
     <tr className={`note-row note-${annotation.kind}`}>
       <td className="gutter" />
       <td colSpan={3}>
-        <div className={`inline-note note-${annotation.kind}`} role="note" aria-label={KIND_LABELS[annotation.kind]}>
+        <div
+          className={`inline-note note-${annotation.kind}`}
+          role="note"
+          aria-label={textOf(KIND_LABELS[annotation.kind])}
+        >
           <p className="inline-note-head">
-            <span className={`kind kind-${annotation.kind}`}>{KIND_LABELS[annotation.kind]}</span>
+            <span className={`kind kind-${annotation.kind}`}>{textOf(KIND_LABELS[annotation.kind])}</span>
             <span className="inline-note-lines">{describeRange(annotation.range)}</span>
             {caption ? <span className="note-caption">{caption}</span> : null}
           </p>
@@ -308,15 +314,20 @@ function SelectionBar({
     <div className="code-selection-bar">
       {asked.ok ? (
         <>
-          <span className="code-selection-label">{capitalise(describeCodeSelection(asked.selection))} selected</span>
+          <span className="code-selection-label">{rich`${capitalise(selectionLabel(asked.selection))} selected`}</span>
           <button type="button" className="primary" onClick={() => onAsk(asked.selection)}>
-            <Question size={12} /> Ask LarkCode
+            <Question size={12} /> {t`Ask LarkCode`}
           </button>
         </>
       ) : (
         <span className="code-selection-label">{asked.error}</span>
       )}
-      <button type="button" className="ghost code-selection-clear" aria-label="Clear the selection" onClick={onClear}>
+      <button
+        type="button"
+        className="ghost code-selection-clear"
+        aria-label={t`Clear the selection`}
+        onClick={onClear}
+      >
         <Close size={12} />
       </button>
     </div>

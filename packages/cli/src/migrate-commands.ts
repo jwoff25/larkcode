@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { checkHarness, errorMessage, HarnessStore, openProjectState } from "@larkcode/core";
+import { t } from "@larkcode/i18n";
 import type { Io } from "./io.js";
 
 /**
@@ -16,19 +17,19 @@ export async function migrateCommand(args: string[], io: Io): Promise<number> {
       const notices = await openProjectState(root);
       const store = new HarnessStore(root);
       if (!(await store.exists())) {
-        io.out(`${root}: LarkCode isn't set up here, so there is nothing to move.`);
+        io.out(t`${root}: LarkCode isn't set up here, so there is nothing to move.`);
         continue;
       }
       io.out(`${root}:`);
       for (const notice of notices) io.out(`  ${notice}`);
-      if (notices.length === 0) io.out(`  Nothing to move: LarkCode's files are in ${store.dir}.`);
+      if (notices.length === 0) io.out(t`  Nothing to move: LarkCode's files are in ${store.dir}.`);
       const problems = await checkHarness(root);
       if (problems.length > 0) {
-        io.out(`  ${problems.length} of its files need repair, as they did before: run "larkcode recover ${path}".`);
+        io.out(t`  ${problems.length} of its files need repair, as they did before: run "larkcode recover ${path}".`);
       }
     } catch (err) {
       failed += 1;
-      io.err(`${root}: couldn't be moved: ${errorMessage(err)}`);
+      io.err(t`${root}: couldn't be moved: ${errorMessage(err)}`);
     }
   }
   return failed === 0 ? 0 : 1;

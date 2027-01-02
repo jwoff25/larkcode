@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { LANGUAGE_NAMES, t, textOf } from "@larkcode/i18n";
 import {
   type Checks,
   chunkSettings,
@@ -8,6 +9,7 @@ import {
   type ProjectSettings,
   ProjectSettingsSchema,
   projectSettings,
+  ROLE_LABELS,
   RoleSchema,
   withProjectSettings,
 } from "@larkcode/schema";
@@ -39,12 +41,12 @@ export async function saveSettings(
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
   if (!(await store.exists())) {
-    throw new LarkCodeError(`LarkCode isn't set up in ${root}. Set it up in this folder first.`);
+    throw new LarkCodeError(t`LarkCode isn't set up in ${root}. Set it up in this folder first.`);
   }
   const parsed = ProjectSettingsSchema.safeParse(settings);
   if (!parsed.success) {
     const problems = parsed.error.issues.map((issue) => `${issue.path.join(".") || "settings"}: ${issue.message}`);
-    throw new LarkCodeError(`These settings can't be saved: ${problems.join("; ")}.`, { cause: parsed.error });
+    throw new LarkCodeError(t`These settings can't be saved: ${problems.join("; ")}.`, { cause: parsed.error });
   }
   const config = await store.readConfig();
   const current = projectSettings(config);
@@ -81,55 +83,64 @@ export function describeSettingsChanges(before: ProjectSettings, after: ProjectS
   const compare = (label: string, from: string, to: string) => {
     if (from !== to) changes.push(`${label}: ${from} → ${to}`);
   };
-  compare("Mode", before.mode, after.mode);
-  compare("Explanation depth", before.depth, after.depth);
-  compare("Quiz", before.quiz.mode, after.quiz.mode);
-  compare("Quiz pass mark", percent(before.quiz.passThreshold), percent(after.quiz.passThreshold));
-  compare("Manual tests", before.manualTests.mode, after.manualTests.mode);
-  compare("Chunk size", budgetText(before.budget), budgetText(after.budget));
+  compare(t`Mode`, before.mode, after.mode);
+  compare(t`Conversation language`, languageText(before), languageText(after));
+  compare(t`Explanation depth`, before.depth, after.depth);
+  compare(t`Quiz`, before.quiz.mode, after.quiz.mode);
+  compare(t`Quiz pass mark`, percent(before.quiz.passThreshold), percent(after.quiz.passThreshold));
+  compare(t`Manual tests`, before.manualTests.mode, after.manualTests.mode);
+  compare(t`Chunk size`, budgetText(before.budget), budgetText(after.budget));
   for (const role of RoleSchema.options) {
-    compare(`${capitalise(role)} model`, modelText(before.models[role]), modelText(after.models[role]));
+    compare(
+      t`${capitalise(textOf(ROLE_LABELS[role]))} model`,
+      modelText(before.models[role]),
+      modelText(after.models[role]),
+    );
   }
   for (const command of ["setup", "build", "test", "pictures"] as const) {
-    compare(`${capitalise(command)} command`, commandText(before.checks, command), commandText(after.checks, command));
+    compare(t`${capitalise(command)} command`, commandText(before.checks, command), commandText(after.checks, command));
   }
-  compare("Check time limit", timeoutText(before.checks), timeoutText(after.checks));
-  compare("Preview", previewText(before.checks), previewText(after.checks));
-  compare("Built-in skills", builtinSkillsText(before), builtinSkillsText(after));
-  compare("Design review", designReviewText(before), designReviewText(after));
-  compare("Step-by-step chunks", onOffText(chunkSettings(before).loop), onOffText(chunkSettings(after).loop));
-  compare("Lean start", onOffText(chunkSettings(before).lean), onOffText(chunkSettings(after).lean));
-  compare("Logic review", onOffText(chunkSettings(before).review), onOffText(chunkSettings(after).review));
+  compare(t`Check time limit`, timeoutText(before.checks), timeoutText(after.checks));
+  compare(t`Preview`, previewText(before.checks), previewText(after.checks));
+  compare(t`Built-in skills`, builtinSkillsText(before), builtinSkillsText(after));
+  compare(t`Design review`, designReviewText(before), designReviewText(after));
+  compare(t`Step-by-step chunks`, onOffText(chunkSettings(before).loop), onOffText(chunkSettings(after).loop));
+  compare(t`Lean start`, onOffText(chunkSettings(before).lean), onOffText(chunkSettings(after).lean));
+  compare(t`Logic review`, onOffText(chunkSettings(before).review), onOffText(chunkSettings(after).review));
   return changes;
 }
 
 function commandText(checks: Checks | undefined, command: "setup" | "build" | "test" | "pictures"): string {
   const words = checks?.[command];
-  return words ? formatCommandLine(words) : "not set";
+  return words ? formatCommandLine(words) : t`not set`;
+}
+
+function languageText({ language }: ProjectSettings): string {
+  return language === undefined ? t`same as LarkCode` : LANGUAGE_NAMES[language];
 }
 
 function timeoutText(checks: Checks | undefined): string {
-  return checks?.timeoutMs === undefined ? "default" : `${checks.timeoutMs / 1000}s`;
+  return checks?.timeoutMs === undefined ? t`default` : `${checks.timeoutMs / 1000}s`;
 }
 
 function previewText(checks: Checks | undefined): string {
   const preview = checks?.preview;
-  if (!preview) return "not set";
-  return preview.command ? `${formatCommandLine(preview.command)}, then ${preview.url}` : preview.url;
+  if (!preview) return t`not set`;
+  return preview.command ? t`${formatCommandLine(preview.command)}, then ${preview.url}` : preview.url;
 }
 
 /** Settings without a `design` field keep the config's; absent reads as on. */
 function designReviewText(settings: ProjectSettings): string {
-  return settings.design?.review === false ? "off" : "on";
+  return settings.design?.review === false ? t`off` : t`on`;
 }
 
 /** Settings without a `skills` field keep the config's, which `projectSettings` always fills in; absent reads as on. */
 function builtinSkillsText(settings: ProjectSettings): string {
-  return settings.skills?.builtin === false ? "off" : "on";
+  return settings.skills?.builtin === false ? t`off` : t`on`;
 }
 
 function onOffText(isOn: boolean): string {
-  return isOn ? "on" : "off";
+  return isOn ? t`on` : t`off`;
 }
 
 function capitalise(word: string): string {
@@ -141,18 +152,18 @@ function percent(fraction: number): string {
 }
 
 function budgetText(budget: ProjectSettings["budget"]): string {
-  return `${budget.targetMin}–${budget.targetMax} lines (boilerplate ${budget.boilerplateMax})`;
+  return t`${budget.targetMin}–${budget.targetMax} lines (boilerplate ${budget.boilerplateMax})`;
 }
 
 /** Every field of the model, so any change to it shows (and identical models compare equal). */
 function modelText(ref: ModelRef | undefined): string {
-  if (!ref) return "not set";
+  if (!ref) return t`not set`;
   const options = [
-    ref.baseUrl === undefined ? undefined : `at ${ref.baseUrl}`,
-    ref.apiKeyEnv === undefined ? undefined : `key ${ref.apiKeyEnv}`,
-    ref.maxContext === undefined ? undefined : `context ${ref.maxContext}`,
-    ref.maxOutputTokens === undefined ? undefined : `output ${ref.maxOutputTokens}`,
-    ref.effort === undefined ? undefined : `effort ${ref.effort}`,
+    ref.baseUrl === undefined ? undefined : t`at ${ref.baseUrl}`,
+    ref.apiKeyEnv === undefined ? undefined : t`key ${ref.apiKeyEnv}`,
+    ref.maxContext === undefined ? undefined : t`context ${ref.maxContext}`,
+    ref.maxOutputTokens === undefined ? undefined : t`output ${ref.maxOutputTokens}`,
+    ref.effort === undefined ? undefined : t`effort ${ref.effort}`,
   ].filter((option) => option !== undefined);
   return `${ref.provider} ${ref.model}${options.length > 0 ? ` (${options.join(", ")})` : ""}`;
 }

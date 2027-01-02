@@ -10,7 +10,7 @@ import {
   shellName,
   TERMINAL_HEIGHT_STORAGE_KEY,
 } from "./terminal/terminal-panel.js";
-import { EARLIER_OUTPUT_LEFT_OUT, terminalSelection } from "./terminal/terminal-selection.js";
+import { earlierOutputLeftOut, terminalSelection } from "./terminal/terminal-selection.js";
 import { isToggleShortcut, shouldTypeKey, type XtermScreen } from "./terminal/xterm-screen.js";
 import { fakeSession, sessionView, userError } from "./test-fixtures.js";
 
@@ -383,7 +383,7 @@ describe("terminal selections", () => {
     const long = Array.from({ length: 400 }, (_, i) => `${i} ${line}`).join("\n");
     const text = terminalSelection(long, 1)?.text ?? "";
     expect(text.length).toBeLessThanOrEqual(MAX_CODE_SELECTION_CHARS);
-    expect(text.startsWith(`${EARLIER_OUTPUT_LEFT_OUT}\n`)).toBe(true);
+    expect(text.startsWith(`${earlierOutputLeftOut()}\n`)).toBe(true);
     expect(text.split("\n")[1]).toMatch(new RegExp(`^\\d+ ${line}$`));
     expect(text.endsWith(`399 ${line}`)).toBe(true);
 

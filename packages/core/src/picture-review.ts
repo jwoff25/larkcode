@@ -1,6 +1,7 @@
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { t } from "@larkcode/i18n";
 import type { MessageImage, ModelProvider } from "@larkcode/providers";
 import { type Command, PICTURES_FOLDER_VARIABLE } from "@larkcode/schema";
 import { narrate, narrateOpen, trackActivity } from "./activity.js";
@@ -126,6 +127,7 @@ export function pictureFixReviewer(
 ): FixReviewer {
   const { reviewer } = context;
   const work = isChange ? "change" : "fix";
+  const workShown = isChange ? t`change` : t`fix`;
   let asSeen: readonly Picture[] | undefined;
   return async (sha, _files, limit) => {
     const signal = eitherSignal(context.signal, limit);
@@ -139,11 +141,11 @@ export function pictureFixReviewer(
       const changed = changedPictures(before, after);
       // Unchanged pictures say little: what the user means may be a sound, a key or a screen no picture shows.
       if (changed.length === 0) {
-        narrate(`The ${work} alters none of the pictures the program draws of its screens, so try it yourself.`);
+        narrate(t`The ${workShown} alters none of the pictures the program draws of its screens, so try it yourself.`);
         return [];
       }
       const earlier = sameScreens(before, changed);
-      const { value } = await trackActivity(`Comparing the screen before and after the ${work}`, () =>
+      const { value } = await trackActivity(t`Comparing the screen before and after the ${workShown}`, () =>
         runRole(
           reviewer,
           fixReviewPrompt,
@@ -153,7 +155,7 @@ export function pictureFixReviewer(
             chunk,
             images: [
               ...earlier.map(
-                (picture) => `${isChange ? "Before the change" : "As the user saw it"}: ${titleOf(picture)}`,
+                (picture) => `${isChange ? `Before the change` : `As the user saw it`}: ${titleOf(picture)}`,
               ),
               ...changed.map((picture) => `After the ${work}: ${titleOf(picture)}`),
             ],
@@ -166,7 +168,9 @@ export function pictureFixReviewer(
       return problemsOf(value);
     } catch (err) {
       if (signal?.aborted) throw err;
-      narrate(`I couldn't compare the screen before and after this ${work}, so only its tests ran: ${firstLine(err)}`);
+      narrate(
+        t`I couldn't compare the screen before and after this ${workShown}, so only its tests ran: ${firstLine(err)}`,
+      );
       return [];
     }
   };
@@ -182,7 +186,7 @@ async function lookAtPictures(
   const references = context.referenceImages.slice(-MAX_REVIEW_REFERENCES);
   const isThorough = context.depth === "thorough";
   try {
-    const { value } = await trackActivity("Reviewing the design", () =>
+    const { value } = await trackActivity(t`Reviewing the design`, () =>
       runRole(
         context.reviewer,
         isThorough ? thoroughDesignReviewPrompt : designReviewPrompt,
@@ -194,7 +198,7 @@ async function lookAtPictures(
             ...shown.map((picture) => `${titleOf(picture)}, as the program draws it, without its window`),
             ...earlier.map((picture) => `The same screen before this chunk: ${titleOf(picture)}`),
             ...mocks.map((mock) => `The approved mock “${mock.screen}”`),
-            ...references.map(() => "A design reference the user gave"),
+            ...references.map(() => `A design reference the user gave`),
           ],
           automatic: [],
           sentBack,
@@ -205,16 +209,15 @@ async function lookAtPictures(
         },
       ),
     );
-    narrate(`Design review: ${value.summary}`);
+    narrate(t`Design review: ${value.summary}`);
     const sendsMinor = isThorough && sentBack === undefined;
     return value.problems
       .filter((p) => sendsMinor || p.severity === "major")
-      .map((p) => `Design review, ${p.where}: ${p.problem} Fix: ${p.fix}`);
+      .map((p) => t`Design review, ${p.where}: ${p.problem} Fix: ${p.fix}`);
   } catch (err) {
     if (context.signal?.aborted || !(err instanceof LarkCodeError)) throw err;
     narrateOpen(
-      `The design reviewer couldn't look at the pictures of the program's screens (${firstLine(err)}). Choose a ` +
-        "planner model that reads images to have them checked.",
+      t`The design reviewer couldn't look at the pictures of the program's screens (${firstLine(err)}). Choose a planner model that reads images to have them checked.`,
     );
     return [];
   }
@@ -242,7 +245,7 @@ async function picturesOrNote(context: PictureReviewContext, sha: string): Promi
     return await drawPictures(context, sha);
   } catch (err) {
     if (context.signal?.aborted) throw err;
-    narrateOpen(`I have no pictures of the program's screens, so nobody checked how they look: ${firstLine(err)}`);
+    narrateOpen(t`I have no pictures of the program's screens, so nobody checked how they look: ${firstLine(err)}`);
     return [];
   }
 }
@@ -267,7 +270,7 @@ async function drawPictures({ worktree, pictures, signal }: PictureReviewContext
     const read = await Promise.all(names.map(async (name) => pictureFrom(name, await readFile(join(folder, name)))));
     const drawn = read.filter((picture) => picture !== undefined);
     if (drawn.length === 0) {
-      throw new LarkCodeError(`${shown} wrote no PNG files to the folder in ${PICTURES_FOLDER_VARIABLE}.`);
+      throw new LarkCodeError(t`${shown} wrote no PNG files to the folder in ${PICTURES_FOLDER_VARIABLE}.`);
     }
     return drawn;
   } finally {
@@ -299,8 +302,8 @@ function changedPictures(before: readonly Picture[], after: readonly Picture[]):
   const left = changed.slice(MAX_PICTURES);
   if (left.length > 0) {
     const names = left.slice(0, MAX_NAMED_PICTURES).map((p) => p.name);
-    const more = left.length > names.length ? ` and ${left.length - names.length} more` : "";
-    narrateOpen(`I looked at ${MAX_PICTURES} of the screens that changed, not at ${names.join(", ")}${more}.`);
+    const more = left.length > names.length ? t` and ${left.length - names.length} more` : "";
+    narrateOpen(t`I looked at ${MAX_PICTURES} of the screens that changed, not at ${names.join(", ")}${more}.`);
   }
   return changed.slice(0, MAX_PICTURES);
 }

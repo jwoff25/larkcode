@@ -1,6 +1,7 @@
 import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { msg, t, textOf } from "@larkcode/i18n";
 import type { HarnessProblem, RecoveryMethod } from "@larkcode/schema";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper, type ListedCheckpoint } from "./git.js";
@@ -106,7 +107,7 @@ export async function restoreHarness(
   const restored = await findRestorePoint(root, options);
   if (!restored) {
     throw new LarkCodeError(
-      "No checkpoint has a usable copy of LarkCode's files for this project. Start fresh instead: your code stays as it is.",
+      t`No checkpoint has a usable copy of LarkCode's files for this project. Start fresh instead: your code stays as it is.`,
     );
   }
   const git = new GitHelper(root, { signal: options.signal });
@@ -133,11 +134,8 @@ export async function resetHarness(projectRoot: string, options: RecoveryOptions
 
 /** One sentence that tells the user where a recovery left the old files and how to look at them. */
 export function describeBackup(backup: HarnessBackup): string {
-  if (backup.kind === "folder") return `The old files are saved in ${backup.location}.`;
-  return (
-    `The old files are saved in the checkpoint ${backup.location}; ` +
-    `see one with "git show ${backup.location}:./${HARNESS_DIR}/${HARNESS_FILES.chat}".`
-  );
+  if (backup.kind === "folder") return t`The old files are saved in ${backup.location}.`;
+  return t`The old files are saved in the checkpoint ${backup.location}; see one with "git show ${backup.location}:./${HARNESS_DIR}/${HARNESS_FILES.chat}".`;
 }
 
 /**
@@ -222,7 +220,7 @@ async function removeState(store: HarnessStore, options: { keepSentFiles: boolea
 
 /** A checkpoint for the user: its label and when it was taken, such as "chunk-001 (2026-12-15 14:08 UTC)". */
 export function describeCheckpoint(checkpoint: ListedCheckpoint): string {
-  return `${checkpointLabel(checkpoint)} (${checkpoint.date.slice(0, 16).replace("T", " ")} UTC)`;
+  return t`${checkpointLabel(checkpoint)} (${checkpoint.date.slice(0, 16).replace("T", " ")} UTC)`;
 }
 
 /** The label a checkpoint was taken with: the last part of its ref. */
@@ -253,14 +251,14 @@ export async function recoverHarness(
       const { backup, fixed, remaining } = await repairHarness(projectRoot, options);
       if (!backup) {
         return remaining.length === 0
-          ? ["LarkCode's files are fine; nothing needed repairing."]
-          : [`Repair can't fix ${listFiles(remaining)}. Restore them from a checkpoint or start fresh.`];
+          ? [t`LarkCode's files are fine; nothing needed repairing.`]
+          : [t`Repair can't fix ${listFiles(remaining)}. Restore them from a checkpoint or start fresh.`];
       }
       return [
-        `Repaired ${listFiles(fixed)}.`,
-        ...fixed.flatMap((problem) => (problem.repair === "back-to-decision" ? [BACK_TO_DECISION_NOTE] : [])),
+        t`Repaired ${listFiles(fixed)}.`,
+        ...fixed.flatMap((problem) => (problem.repair === "back-to-decision" ? [textOf(BACK_TO_DECISION_NOTE)] : [])),
         ...(remaining.length > 0
-          ? [`${listFiles(remaining)} still need${remaining.length === 1 ? "s" : ""} a restore or a fresh start.`]
+          ? [t`${listFiles(remaining)} still need${remaining.length === 1 ? "s" : ""} a restore or a fresh start.`]
           : []),
         describeBackup(backup),
       ];
@@ -268,27 +266,27 @@ export async function recoverHarness(
     case "restore": {
       const { backup, restored } = await restoreHarness(projectRoot, options);
       return [
-        `Restored LarkCode's files from the checkpoint ${describeCheckpoint(restored)}. Your code wasn't changed: LarkCode ` +
-          "treats what changed since then as your edits.",
+        t`Restored LarkCode's files from the checkpoint ${describeCheckpoint(restored)}. Your code wasn't changed: LarkCode treats what changed since then as your edits.`,
         describeBackup(backup),
       ];
     }
     case "reset": {
       const backup = await resetHarness(projectRoot, options);
       return [
-        "Removed LarkCode's files. Set the project up again to carry on; your code wasn't changed.",
+        t`Removed LarkCode's files. Set the project up again to carry on; your code wasn't changed.`,
         describeBackup(backup),
       ];
     }
   }
 }
 
-const BACK_TO_DECISION_NOTE =
-  "LarkCode had stopped while it reviewed your edits, so the chunk is back at its decision: approve it again to review them.";
+const BACK_TO_DECISION_NOTE = msg(
+  "LarkCode had stopped while it reviewed your edits, so the chunk is back at its decision: approve it again to review them.",
+);
 
 /** The files of `problems`, each once, for a sentence: "chat.json and log.jsonl". */
 function listFiles(problems: readonly HarnessProblem[]): string {
   const files = [...new Set(problems.map((problem) => problem.file))];
   if (files.length <= 1) return files.join("");
-  return `${files.slice(0, -1).join(", ")} and ${files.at(-1)}`;
+  return t`${files.slice(0, -1).join(", ")} and ${files.at(-1)}`;
 }

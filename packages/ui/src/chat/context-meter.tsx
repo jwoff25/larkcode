@@ -1,5 +1,7 @@
+import { t } from "@larkcode/i18n";
 import type { ContextUsageView, HarnessView } from "@larkcode/rpc";
 import { useEffect, useId, useRef, useState } from "react";
+import { rich } from "../rich.js";
 import { useSessionContext } from "../session-context.js";
 import { formatTokens } from "../settings-usage.js";
 
@@ -62,9 +64,9 @@ export function ContextMeter({ harness, isOpen, setOpen }: Props) {
   if (!usage?.chat) {
     return isOpen ? (
       <div className="context-meter" ref={root}>
-        <section className="mode-popover context-popover" id={popoverId} aria-label="Context window">
-          <h3>Context window</h3>
-          <p>Nothing has been sent to the model yet. The numbers appear after your first message.</p>
+        <section className="mode-popover context-popover" id={popoverId} aria-label={t`Context window`}>
+          <h3>{t`Context window`}</h3>
+          <p>{t`Nothing has been sent to the model yet. The numbers appear after your first message.`}</p>
         </section>
       </div>
     ) : null;
@@ -83,10 +85,10 @@ export function ContextMeter({ harness, isOpen, setOpen }: Props) {
       <button
         type="button"
         className={`context-meter-button ${levelOf(percent)}`}
-        aria-label={`Context window ${percent}% full`}
+        aria-label={t`Context window ${percent}% full`}
         aria-expanded={isOpen}
         aria-controls={isOpen ? popoverId : undefined}
-        title="How full the model's context window was with your last message"
+        title={t`How full the model's context window was with your last message`}
         onClick={() => setOpen(!isOpen)}
       >
         <svg viewBox="0 0 16 16" width={14} height={14} aria-hidden="true">
@@ -103,35 +105,27 @@ export function ContextMeter({ harness, isOpen, setOpen }: Props) {
         <span>{percent}%</span>
       </button>
       {isOpen ? (
-        <section className="mode-popover context-popover" id={popoverId} aria-label="Context window">
-          <h3>Context window</h3>
-          <p>
-            <strong>This chat: {percent}% full.</strong> Your last message sent {describeUse(usage.chat)} to{" "}
-            {modelName(usage.chat.model)}: the project, the conversation and LarkCode's instructions.
-          </p>
+        <section className="mode-popover context-popover" id={popoverId} aria-label={t`Context window`}>
+          <h3>{t`Context window`}</h3>
+          <p>{rich`<strong>This chat: ${percent}% full.</strong> Your last message sent ${describeUse(usage.chat)} to ${modelName(usage.chat.model)}: the project, the conversation and LarkCode's instructions.`}</p>
           <p className="muted">
             {summarizedTurns > 0
-              ? `The oldest ${summarizedTurns} of this task's ${summarizedTurns + recentTurns} exchanges are sent as a summary. They stay in the chat for you.`
-              : "When the conversation gets long, LarkCode summarizes the older messages to make room."}
+              ? t`The oldest ${summarizedTurns} of this task's ${summarizedTurns + recentTurns} exchanges are sent as a summary. They stay in the chat for you.`
+              : t`When the conversation gets long, LarkCode summarizes the older messages to make room.`}
           </p>
           <table>
-            <caption>
-              <strong>Each role's latest request</strong>
-              Every request has a window of its own, so these don't add up to the chat's {percent}%.
-            </caption>
+            <caption>{rich`<strong>Each role's latest request</strong>Every request has a window of its own, so these don't add up to the chat's ${percent}%.`}</caption>
             <tbody>
               {usage.byRole.map((use) => (
                 <tr key={use.role}>
                   <th scope="row">{use.role}</th>
-                  <td>
-                    {formatTokens(use.promptTokens)} of {formatTokens(use.maxContext)}
-                  </td>
+                  <td>{rich`${formatTokens(use.promptTokens)} of ${formatTokens(use.maxContext)}`}</td>
                   <td className={levelOf(percentOf(use))}>{percentOf(use)}%</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <p className="muted">Set each model's context size in Settings.</p>
+          <p className="muted">{t`Set each model's context size in Settings.`}</p>
         </section>
       ) : null}
     </div>
@@ -148,7 +142,7 @@ function levelOf(percent: number): string {
 }
 
 function describeUse({ promptTokens, maxContext, isEstimate }: ContextUse): string {
-  return `${isEstimate ? "about " : ""}${formatTokens(promptTokens)} of ${formatTokens(maxContext)} tokens`;
+  return t`${isEstimate ? t`about ` : ""}${formatTokens(promptTokens)} of ${formatTokens(maxContext)} tokens`;
 }
 
 /** The model's own name, from an id such as `anthropic:claude-sonnet-5-6`. */

@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
 type Props = {
@@ -32,24 +33,17 @@ export class ErrorBoundary extends Component<Props, State> {
     const reload = this.props.onReload ?? (() => window.location.reload());
     return (
       <main className="start crash-screen" role="alert">
-        <h1>This window hit a bug</h1>
-        <p>
-          LarkCode couldn't draw this window. Your project and anything LarkCode was doing are safe: the work goes on in
-          the background, and reloading the window picks it up where it is.
-        </p>
+        <h1>{t`This window hit a bug`}</h1>
+        <p>{t`LarkCode couldn't draw this window. Your project and anything LarkCode was doing are safe: the work goes on in the background, and reloading the window picks it up where it is.`}</p>
         <p className="crash-message">
           <code>{error.message || error.name}</code>
         </p>
         <div className="crash-actions">
-          <button type="button" className="primary" onClick={reload}>
-            Reload window
-          </button>
-          <button type="button" onClick={() => void navigator.clipboard?.writeText(details)}>
-            Copy details
-          </button>
+          <button type="button" className="primary" onClick={reload}>{t`Reload window`}</button>
+          <button type="button" onClick={() => void navigator.clipboard?.writeText(details)}>{t`Copy details`}</button>
         </div>
         <details className="crash-details">
-          <summary>Details for a bug report</summary>
+          <summary>{t`Details for a bug report`}</summary>
           <pre>{details}</pre>
         </details>
       </main>

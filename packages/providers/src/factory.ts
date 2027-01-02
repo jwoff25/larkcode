@@ -5,6 +5,7 @@ import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createMoonshotAI } from "@ai-sdk/moonshotai";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { t } from "@larkcode/i18n";
 import {
   assertNever,
   DEFAULT_API_KEY_ENV,
@@ -220,7 +221,7 @@ function createForEffort(ref: ModelRef, options: CreateProviderOptions): ModelPr
     }
     case "chatgpt": {
       if (!options.chatGptToken)
-        throw new ProviderConfigError("chatgpt needs a ChatGPT sign-in, which isn't available here.");
+        throw new ProviderConfigError(t`chatgpt needs a ChatGPT sign-in, which isn't available here.`);
       // The plan is only served on the Responses API. chatGptFetch puts the real token on each request.
       const openai = createOpenAI({
         apiKey: "chatgpt-plan",
@@ -349,9 +350,8 @@ export function resolveApiKey(
   if (variable === undefined) return undefined;
   const key = env[variable];
   if (key !== undefined && key.trim() !== "") return key.trim();
-  const other = ref.apiKeyEnv ? "change apiKeyEnv" : "name another variable with apiKeyEnv";
+  const other = ref.apiKeyEnv ? t`change apiKeyEnv` : t`name another variable with apiKeyEnv`;
   throw new ProviderConfigError(
-    `${ref.provider} needs an API key, but ${variable} is not set. Save it with "larkcode keys set ${variable}" ` +
-      `(or under API keys… in the desktop app), set it in the environment, or ${other} in the project's config.json.`,
+    t`${ref.provider} needs an API key, but ${variable} is not set. Save it with "larkcode keys set ${variable}" (or under API keys… in the desktop app), set it in the environment, or ${other} in the project's config.json.`,
   );
 }

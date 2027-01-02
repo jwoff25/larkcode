@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { Chunk, Config, PlanChunk } from "@larkcode/schema";
 import { narrate } from "./activity.js";
 import { logCheckRun } from "./call-log.js";
@@ -63,7 +64,7 @@ export async function movedOntoFix(context: MoveContext): Promise<Chunk | undefi
     const explanation = isSameText
       ? {}
       : await explainChunk({ store, options, config, spec, ...explaining, planChunk: next, files });
-    narrate("The next chunk was already written, so I put it on top of the fix and checked it again.");
+    narrate(t`The next chunk was already written, so I put it on top of the fix and checked it again.`);
     return {
       ...kept.chunk,
       ...explanation,

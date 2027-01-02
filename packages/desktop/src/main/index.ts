@@ -6,12 +6,15 @@ import {
   defaultChatGptFile,
   defaultKeysFile,
   defaultPermissionsFile,
+  defaultPreferencesFile,
   defaultTrustFile,
   killAllCommands,
   LarkCodeError,
+  PreferenceStore,
   trustQuestion,
   UserKeyStore,
 } from "@larkcode/core";
+import { currentLanguage, LANGUAGE_NAMES, LANGUAGES, type Language, t } from "@larkcode/i18n";
 import { type MenuCommand, type RpcServer, type RpcTransport, serveRpc } from "@larkcode/rpc";
 import {
   app,
@@ -31,6 +34,7 @@ import { APP_ID } from "../build/builder-config.js";
 import { RPC_CHANNEL } from "../shared/ipc.js";
 import { ApiKeyStore, safeStorageCipher } from "./api-key-store.js";
 import { sourceRunIconPath } from "./app-icon.js";
+import { createAppLanguage } from "./app-language.js";
 import { addLineOnce, appLocationProblem, cliBinDir, installCliLauncher, pathSetup } from "./cli-install.js";
 import { contextMenuChoices } from "./context-menu.js";
 import { createNotificationAccess, notificationSettingsUrl } from "./notification-access.js";
@@ -98,6 +102,16 @@ const spawnPty = lazyNodePtySpawn({
 });
 /** The app's log (on macOS ~/Library/Logs/LarkCode/larkcode.log): window crashes and errors from its page. */
 const appLog = fileLog(() => join(app.getPath("logs"), "larkcode.log"));
+/** What the app's own text is in, in every window. */
+const language = createAppLanguage({
+  preferences: new PreferenceStore(defaultPreferencesFile(process.env)),
+  // The language the user set for the computer; the app's own locale is one of those it is packaged with.
+  locale: () => app.getPreferredSystemLanguages()[0] ?? app.getLocale(),
+  onChange: (changed) => {
+    setMenus();
+    for (const { notify } of connections.values()) notify("app.languageChanged", changed);
+  },
+});
 let checkForUpdates: () => Promise<void> = async () => {};
 /** Set when the user quits, so a quit held up by a running step's question can carry on once they answer it. */
 let isQuitting = false;
@@ -117,7 +131,7 @@ if (!isFirstInstance) app.quit();
 
 /** Shows why a project the user asked for didn't open in its new window. */
 function showOpenFailure(projectRoot: string, message: string): void {
-  dialog.showErrorBox(`${projectRoot} couldn't be opened`, message);
+  dialog.showErrorBox(t`${projectRoot} couldn't be opened`, message);
 }
 
 const NOTIFICATIONS_TOLD_FILE = join(app.getPath("userData"), "told-notifications-off");
@@ -146,8 +160,8 @@ let dismissTestNotification = (): void => {};
 
 /** Shows a message about notifications with a button for the OS's settings; resolves true for `action`, if given. */
 async function showNotificationsMessage(message: string, detail: string, action?: string): Promise<boolean> {
-  const settings = NOTIFICATION_SETTINGS_URL ? ["Open System Settings"] : [];
-  const buttons = [...(action ? [action] : []), ...settings, "Close"];
+  const settings = NOTIFICATION_SETTINGS_URL ? [t`Open System Settings`] : [];
+  const buttons = [...(action ? [action] : []), ...settings, t`Close`];
   const { response } = await dialog.showMessageBox({
     type: "info",
     message,
@@ -164,24 +178,22 @@ async function showNotificationsMessage(message: string, detail: string, action?
 
 async function explainNotificationsOff(): Promise<void> {
   await showNotificationsMessage(
-    `Notifications are off for ${APP_NAME}`,
-    `${APP_NAME} couldn't tell you that a step was ready. Allow its notifications in the system settings to hear ` +
-      "about it while you're in another app.",
+    t`Notifications are off for ${APP_NAME}`,
+    t`${APP_NAME} couldn't tell you that a step was ready. Allow its notifications in the system settings to hear about it while you're in another app.`,
   );
 }
 
 /** Notifications…: sends a test, as the OS doesn't always say when the user has switched them off. */
 async function openNotificationsHelp(): Promise<void> {
   const wantsTest = await showNotificationsMessage(
-    "Notifications",
-    `${APP_NAME} notifies you when an HLD, LLD, chunk, quiz or set of manual tests is ready while you're in another ` +
-      "app. If the test doesn't show, allow notifications in the system settings.",
-    "Send a Test",
+    t`Notifications`,
+    t`${APP_NAME} notifies you when an HLD, LLD, chunk, quiz or set of manual tests is ready while you're in another app. If the test doesn't show, allow notifications in the system settings.`,
+    t`Send a Test`,
   );
   if (!wantsTest) return;
   dismissTestNotification();
   dismissTestNotification = showNotification(
-    { title: `Test from ${APP_NAME}`, body: "Notifications work." },
+    { title: t`Test from ${APP_NAME}`, body: t`Notifications work.` },
     () => {},
     () => void explainNotificationsOff(),
   );
@@ -254,6 +266,7 @@ function createWindow(projectRoot?: string, onOpenFailed = showOpenFailure): Bro
 
   let notify: RpcServer["notify"] = () => {};
   const session = createWindowSession({
+    language,
     renderPage: pageRenderer,
     notify: (name, params) => notify(name, params),
     onStart: notificationAccess.stepStarted,
@@ -275,17 +288,17 @@ function createWindow(projectRoot?: string, onOpenFailed = showOpenFailure): Bro
     layoutDialogs: {
       chooseSavePath: async (defaultName) => {
         const result = await dialog.showSaveDialog(window, {
-          title: "Export layout",
+          title: t`Export layout`,
           defaultPath: defaultName,
-          filters: [{ name: "LarkCode layout", extensions: ["json"] }],
+          filters: [{ name: t`LarkCode layout`, extensions: ["json"] }],
         });
         return result.canceled ? undefined : result.filePath;
       },
       chooseOpenPath: async () => {
         const result = await dialog.showOpenDialog(window, {
-          title: "Import layout",
+          title: t`Import layout`,
           properties: ["openFile"],
-          filters: [{ name: "LarkCode layout", extensions: ["json"] }],
+          filters: [{ name: t`LarkCode layout`, extensions: ["json"] }],
         });
         return result.canceled ? undefined : result.filePaths[0];
       },
@@ -300,10 +313,10 @@ function createWindow(projectRoot?: string, onOpenFailed = showOpenFailure): Bro
     confirmEndpoint: async (endpoint) => {
       const { response } = await dialog.showMessageBox(window, {
         type: "warning",
-        title: "Allow this endpoint?",
-        message: `Send your ${endpoint.apiKeyEnv} API key to ${endpoint.baseUrl}?`,
-        detail: `${trustQuestion(endpoint)}\n\nLarkCode remembers your answer for this endpoint.`,
-        buttons: ["Don't allow", "Allow"],
+        title: t`Allow this endpoint?`,
+        message: t`Send your ${endpoint.apiKeyEnv} API key to ${endpoint.baseUrl}?`,
+        detail: t`${trustQuestion(endpoint)}\n\nLarkCode remembers your answer for this endpoint.`,
+        buttons: [t`Don't allow`, t`Allow`],
         defaultId: 0,
         cancelId: 0,
       });
@@ -354,11 +367,9 @@ function createWindow(projectRoot?: string, onOpenFailed = showOpenFailure): Bro
     isQuitting = false;
     const { response } = await dialog.showMessageBox(window, {
       type: "question",
-      message: "LarkCode is still working. Close anyway?",
-      detail:
-        `Still running: ${step}.\n\nWhat it has finished so far is saved. Open the project again and press Resume ` +
-        "to pick up where it stopped.",
-      buttons: ["Keep Working", "Close Anyway"],
+      message: t`LarkCode is still working. Close anyway?`,
+      detail: t`Still running: ${step}.\n\nWhat it has finished so far is saved. Open the project again and press Resume to pick up where it stopped.`,
+      buttons: [t`Keep Working`, t`Close Anyway`],
       defaultId: 0,
       cancelId: 0,
     });
@@ -424,7 +435,7 @@ async function installCommandLineTool(): Promise<void> {
   const cliScript = join(app.getAppPath(), "out", "main", "cli.js");
   const locationProblem = appLocationProblem(process.platform, process.execPath);
   if (locationProblem) {
-    dialog.showErrorBox("The command line tool can't be installed from here", locationProblem);
+    dialog.showErrorBox(t`The command line tool can't be installed from here`, locationProblem);
     return;
   }
   try {
@@ -435,13 +446,11 @@ async function installCommandLineTool(): Promise<void> {
     const setup = pathSetup({ platform: process.platform, shell: process.env.SHELL, home, binDir });
     const { response } = await dialog.showMessageBox({
       type: "info",
-      message: `Installed the larkcode command at ${target}.`,
+      message: t`Installed the larkcode command at ${target}.`,
       detail: setup
-        ? `If a new terminal can't find larkcode, its folder isn't on your PATH yet. ${APP_NAME} can add this line ` +
-          `to ${setup.file}:\n\n${setup.line}`
-        : `If a new terminal can't find larkcode, add ${binDir} to your Path in Settings > System > About > ` +
-          "Advanced system settings > Environment Variables.",
-      buttons: setup ? ["Done", `Add to ${basename(setup.file)}`] : ["Done"],
+        ? t`If a new terminal can't find larkcode, its folder isn't on your PATH yet. ${APP_NAME} can add this line to ${setup.file}:\n\n${setup.line}`
+        : t`If a new terminal can't find larkcode, add ${binDir} to your Path in Settings > System > About > Advanced system settings > Environment Variables.`,
+      buttons: setup ? [t`Done`, t`Add to ${basename(setup.file)}`] : [t`Done`],
       defaultId: 0,
       cancelId: 0,
     });
@@ -449,37 +458,63 @@ async function installCommandLineTool(): Promise<void> {
     const added = await addLineOnce(setup.file, setup.line);
     await dialog.showMessageBox({
       type: "info",
-      message: added ? `Added it to ${setup.file}.` : `${setup.file} already has it.`,
-      detail: "Open a new terminal window, then try: larkcode doctor",
+      message: added ? t`Added it to ${setup.file}.` : t`${setup.file} already has it.`,
+      detail: t`Open a new terminal window, then try: larkcode doctor`,
     });
   } catch (err) {
     dialog.showErrorBox(
-      "The command line tool couldn't be installed",
+      t`The command line tool couldn't be installed`,
       err instanceof Error ? err.message : String(err),
     );
   }
 }
 
+/** An entry of the Language menu, which changes the system language. */
+function languageChoice(choice: Language | null, label: string, current: Language | null): MenuItemConstructorOptions {
+  return {
+    label,
+    type: "radio",
+    checked: choice === current,
+    click: () => {
+      language.choose(choice).catch((err: unknown) => {
+        // The menu has already moved its mark; put it back.
+        setMenus();
+        dialog.showErrorBox(t`The language couldn't be saved`, err instanceof Error ? err.message : String(err));
+      });
+    },
+  };
+}
+
 function buildMenu(): Menu {
   const isMac = process.platform === "darwin";
   const updatesItem: MenuItemConstructorOptions = {
-    label: "Check for Updates…",
+    label: t`Check for Updates…`,
     click: () => void checkForUpdates(),
   };
-  const apiKeysItem: MenuItemConstructorOptions = { label: "API Keys…", click: () => sendCommand("apiKeys") };
-  const githubItem: MenuItemConstructorOptions = { label: "GitHub…", click: () => sendCommand("github") };
+  const apiKeysItem: MenuItemConstructorOptions = { label: t`API Keys…`, click: () => sendCommand("apiKeys") };
+  const githubItem: MenuItemConstructorOptions = { label: t`GitHub…`, click: () => sendCommand("github") };
   const notificationsItem: MenuItemConstructorOptions = {
-    label: "Notifications…",
+    label: t`Notifications…`,
     click: () => void openNotificationsHelp(),
   };
   const cliItem: MenuItemConstructorOptions = {
-    label: "Install Command Line Tool…",
+    label: t`Install Command Line Tool…`,
     click: () => void installCommandLineTool(),
   };
   const settingsItem: MenuItemConstructorOptions = {
-    label: "Settings…",
+    label: t`Settings…`,
     accelerator: "CmdOrCtrl+,",
     click: () => sendCommand("settings"),
+  };
+  const { setting } = language.view();
+  const languageItem: MenuItemConstructorOptions = {
+    // Named in both languages, so whoever can't read the one on screen still finds it.
+    label: currentLanguage() === "en" ? t`Language` : `${t`Language`} / Language`,
+    submenu: [
+      languageChoice(null, t`Same as This Computer`, setting),
+      { type: "separator" },
+      ...LANGUAGES.map((choice) => languageChoice(choice, LANGUAGE_NAMES[choice], setting)),
+    ],
   };
   const template: MenuItemConstructorOptions[] = [
     ...(isMac
@@ -487,7 +522,7 @@ function buildMenu(): Menu {
           {
             label: APP_NAME,
             submenu: [
-              { role: "about" as const },
+              { role: "about" as const, label: t`About ${APP_NAME}` },
               updatesItem,
               cliItem,
               { type: "separator" as const },
@@ -495,68 +530,106 @@ function buildMenu(): Menu {
               apiKeysItem,
               githubItem,
               notificationsItem,
+              languageItem,
               { type: "separator" as const },
-              { role: "services" as const },
+              { role: "services" as const, label: t`Services` },
               { type: "separator" as const },
-              { role: "hide" as const },
-              { role: "hideOthers" as const },
-              { role: "unhide" as const },
+              { role: "hide" as const, label: t`Hide ${APP_NAME}` },
+              { role: "hideOthers" as const, label: t`Hide Others` },
+              { role: "unhide" as const, label: t`Show All` },
               { type: "separator" as const },
-              { role: "quit" as const },
+              { role: "quit" as const, label: t`Quit ${APP_NAME}` },
             ],
           },
         ]
       : []),
     {
-      label: "File",
+      label: t`File`,
       submenu: [
-        { label: "New Window", accelerator: "CmdOrCtrl+Shift+N", click: () => createWindow() },
-        { label: "Open Project…", accelerator: "CmdOrCtrl+O", click: () => sendCommand("openProject") },
+        { label: t`New Window`, accelerator: "CmdOrCtrl+Shift+N", click: () => createWindow() },
+        { label: t`Open Project…`, accelerator: "CmdOrCtrl+O", click: () => sendCommand("openProject") },
         {
-          label: "Open Project in This Window…",
+          label: t`Open Project in This Window…`,
           accelerator: "CmdOrCtrl+Shift+O",
           click: () => sendCommand("openProjectHere"),
         },
-        ...(isMac ? [] : [{ type: "separator" as const }, settingsItem, apiKeysItem, githubItem, notificationsItem]),
+        ...(isMac
+          ? []
+          : [{ type: "separator" as const }, settingsItem, apiKeysItem, githubItem, notificationsItem, languageItem]),
         { type: "separator" },
-        isMac ? { role: "close" } : { role: "quit" },
+        isMac ? { role: "close", label: t`Close Window` } : { role: "quit", label: t`Quit ${APP_NAME}` },
       ],
     },
-    { role: "editMenu" },
     {
-      label: "Session",
+      label: t`Edit`,
       submenu: [
-        { label: "Approve", accelerator: "CmdOrCtrl+Enter", click: () => sendCommand("approve") },
-        { label: "Reject…", accelerator: "CmdOrCtrl+Shift+Backspace", click: () => sendCommand("reject") },
-        { label: "Back", accelerator: "CmdOrCtrl+Shift+B", click: () => sendCommand("back") },
-        { label: "Show Next Chunk", accelerator: "CmdOrCtrl+Shift+Enter", click: () => sendCommand("next") },
-        { label: "Re-explain", accelerator: "CmdOrCtrl+Shift+E", click: () => sendCommand("reexplain") },
+        { role: "undo", label: t`Undo` },
+        { role: "redo", label: t`Redo` },
         { type: "separator" },
-        { label: "Cancel", accelerator: "CmdOrCtrl+.", click: () => sendCommand("cancel") },
+        { role: "cut", label: t`Cut` },
+        { role: "copy", label: t`Copy` },
+        { role: "paste", label: t`Paste` },
+        ...(isMac ? [{ role: "pasteAndMatchStyle" as const, label: t`Paste and Match Style` }] : []),
+        { role: "delete", label: t`Delete` },
+        ...(isMac ? [] : [{ type: "separator" as const }]),
+        { role: "selectAll", label: t`Select All` },
       ],
     },
     {
-      label: "View",
+      label: t`Session`,
+      submenu: [
+        { label: t`Approve`, accelerator: "CmdOrCtrl+Enter", click: () => sendCommand("approve") },
+        { label: t`Reject…`, accelerator: "CmdOrCtrl+Shift+Backspace", click: () => sendCommand("reject") },
+        { label: t`Back`, accelerator: "CmdOrCtrl+Shift+B", click: () => sendCommand("back") },
+        { label: t`Show Next Chunk`, accelerator: "CmdOrCtrl+Shift+Enter", click: () => sendCommand("next") },
+        { label: t`Re-explain`, accelerator: "CmdOrCtrl+Shift+E", click: () => sendCommand("reexplain") },
+        { type: "separator" },
+        { label: t`Cancel`, accelerator: "CmdOrCtrl+.", click: () => sendCommand("cancel") },
+      ],
+    },
+    {
+      label: t`View`,
       submenu: [
         // Ctrl on every OS, as in other editors (Cmd+` switches windows on macOS).
-        { label: "Toggle Terminal", accelerator: "Ctrl+`", click: () => sendCommand("toggleTerminal") },
-        { label: "New Terminal", accelerator: "Ctrl+Shift+`", click: () => sendCommand("newTerminal") },
+        { label: t`Toggle Terminal`, accelerator: "Ctrl+`", click: () => sendCommand("toggleTerminal") },
+        { label: t`New Terminal`, accelerator: "Ctrl+Shift+`", click: () => sendCommand("newTerminal") },
         { type: "separator" },
-        { role: "reload" },
-        { role: "forceReload" },
-        { role: "toggleDevTools" },
+        { role: "reload", label: t`Reload` },
+        { role: "forceReload", label: t`Force Reload` },
+        { role: "toggleDevTools", label: t`Toggle Developer Tools` },
         { type: "separator" },
-        { role: "resetZoom" },
-        { role: "zoomIn" },
-        { role: "zoomOut" },
+        { role: "resetZoom", label: t`Actual Size` },
+        { role: "zoomIn", label: t`Zoom In` },
+        { role: "zoomOut", label: t`Zoom Out` },
         { type: "separator" },
-        { role: "togglefullscreen" },
+        { role: "togglefullscreen", label: t`Toggle Full Screen` },
       ],
     },
-    { role: "windowMenu" },
-    ...(isMac ? [] : [{ label: "Help", submenu: [updatesItem, cliItem, { role: "about" as const }] }]),
+    {
+      // The role has macOS list the open windows in it.
+      role: "window",
+      label: t`Window`,
+      submenu: [
+        { role: "minimize", label: t`Minimize` },
+        { role: "zoom", label: t`Zoom` },
+        ...(isMac
+          ? [{ type: "separator" as const }, { role: "front" as const, label: t`Bring All to Front` }]
+          : [{ role: "close" as const, label: t`Close Window` }]),
+      ],
+    },
+    ...(isMac
+      ? []
+      : [{ label: t`Help`, submenu: [updatesItem, cliItem, { role: "about" as const, label: t`About ${APP_NAME}` }] }]),
   ];
   return Menu.buildFromTemplate(template);
+}
+
+/** Puts up the app's menus, in the language chosen now. */
+function setMenus(): void {
+  Menu.setApplicationMenu(buildMenu());
+  if (process.platform === "darwin") {
+    app.dock?.setMenu(Menu.buildFromTemplate([{ label: t`New Window`, click: () => createWindow() }]));
+  }
 }
 
 /** Opens a window for each project open at the last quit that is still there, or one empty window. */
@@ -585,8 +658,9 @@ app.on("second-instance", () => {
   if (app.isReady()) createWindow();
 });
 
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
   if (!isFirstInstance) return;
+  await language.start();
   // On macOS the dock shows the app bundle's icon, which is Electron's when running from source.
   if (SOURCE_RUN_ICON && process.platform === "darwin") app.dock?.setIcon(SOURCE_RUN_ICON);
   // The app asks for no permissions (camera, notifications, clipboard reads...), so every request is refused.
@@ -606,9 +680,9 @@ void app.whenReady().then(() => {
       confirmRestart: async (version) => {
         const { response } = await dialog.showMessageBox({
           type: "info",
-          message: `LarkCode ${version} is ready to install.`,
-          detail: "Restart now to update, or it installs the next time you quit.",
-          buttons: ["Restart Now", "Later"],
+          message: t`LarkCode ${version} is ready to install.`,
+          detail: t`Restart now to update, or it installs the next time you quit.`,
+          buttons: [t`Restart Now`, t`Later`],
           defaultId: 0,
           cancelId: 1,
         });
@@ -621,10 +695,7 @@ void app.whenReady().then(() => {
     },
   });
   checkForUpdates = () => updates.checkNow();
-  Menu.setApplicationMenu(buildMenu());
-  if (process.platform === "darwin") {
-    app.dock?.setMenu(Menu.buildFromTemplate([{ label: "New Window", click: () => createWindow() }]));
-  }
+  setMenus();
   void openStartWindows();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

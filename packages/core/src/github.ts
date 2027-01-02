@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import { LarkCodeError } from "./errors.js";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -53,11 +54,11 @@ export function parseRepoRef(text: string): RepoRef {
   const name = repo.replace(/\.git$/, "");
   if (extra.length > 0 || !OWNER.test(owner) || !REPO.test(name) || name === "." || name === "..") {
     throw new LarkCodeError(
-      `${JSON.stringify(text)} isn't a GitHub repository. Write it as owner/repo (or owner/repo@branch), or paste its github.com address.`,
+      t`${JSON.stringify(text)} isn't a GitHub repository. Write it as owner/repo (or owner/repo@branch), or paste its github.com address.`,
     );
   }
   if (ref !== undefined && (ref.trim() === "" || /\s|\.\./.test(ref))) {
-    throw new LarkCodeError(`${JSON.stringify(ref)} isn't a branch, tag or commit name.`);
+    throw new LarkCodeError(t`${JSON.stringify(ref)} isn't a branch, tag or commit name.`);
   }
   return ref === undefined ? { owner, repo: name } : { owner, repo: name, ref };
 }
@@ -187,7 +188,7 @@ export class GitHubClient {
       return body.map((entry) => ({ name: entry.name, path: entry.path, type: entry.type, size: entry.size }));
     }
     if (body.type !== "file") {
-      throw new GitHubError(`${body.path} is a ${body.type}, not a file or a folder.`, 422);
+      throw new GitHubError(t`${body.path} is a ${body.type}, not a file or a folder.`, 422);
     }
     return { path: body.path, sha: body.sha, size: body.size, text: decodeText(body) };
   }
@@ -272,7 +273,7 @@ export class GitHubClient {
       if (err instanceof GitHubError && err.status === 404) return undefined;
       throw err;
     });
-    if (Array.isArray(existing)) throw new GitHubError(`${write.path} is a folder in ${ref.owner}/${ref.repo}.`, 422);
+    if (Array.isArray(existing)) throw new GitHubError(t`${write.path} is a folder in ${ref.owner}/${ref.repo}.`, 422);
     const { body } = await this.#request<{ commit: { html_url: string } }>(
       "PUT",
       `${repoPath(ref)}/contents/${encodePath(write.path)}`,
@@ -351,7 +352,7 @@ export class GitHubClient {
       });
     } catch (err) {
       if (this.#signal?.aborted) throw err;
-      throw new LarkCodeError(`Couldn't reach GitHub: ${err instanceof Error ? err.message : String(err)}`, {
+      throw new LarkCodeError(t`Couldn't reach GitHub: ${err instanceof Error ? err.message : String(err)}`, {
         cause: err,
       });
     }
@@ -415,7 +416,7 @@ function repoPath(ref: RepoRef): string {
  */
 function encodePath(path: string): string {
   const parts = path.split(/[/\\]/).filter((part) => part !== "" && part !== ".");
-  if (parts.includes("..")) throw new LarkCodeError(`${JSON.stringify(path)} can't contain "..".`);
+  if (parts.includes("..")) throw new LarkCodeError(t`${JSON.stringify(path)} can't contain "..".`);
   return parts.map(encodeURIComponent).join("/");
 }
 
@@ -438,25 +439,25 @@ function errorMessageFor(response: Response, body: unknown, hasToken: boolean): 
   const message =
     typeof body === "object" && body !== null && "message" in body && typeof body.message === "string"
       ? body.message
-      : response.statusText || "request failed";
+      : response.statusText || t`request failed`;
   const status = response.status;
   if (status === 401) {
-    return "GitHub refused the token (401 Bad credentials): it may have expired or been revoked. Save a new one.";
+    return t`GitHub refused the token (401 Bad credentials): it may have expired or been revoked. Save a new one.`;
   }
   if (status === 403 && response.headers.get("x-ratelimit-remaining") === "0") {
     return hasToken
-      ? "GitHub's rate limit is used up for now; try again in a few minutes."
-      : "GitHub's rate limit for requests without a token is used up. Connect a token to raise it.";
+      ? t`GitHub's rate limit is used up for now; try again in a few minutes.`
+      : t`GitHub's rate limit for requests without a token is used up. Connect a token to raise it.`;
   }
   if (status === 404) {
     return hasToken
-      ? `Not found on GitHub (404). Check the name, and that the token is allowed to see this repository.`
-      : "Not found on GitHub (404). It may be private: connect a GitHub token that can see it.";
+      ? t`Not found on GitHub (404). Check the name, and that the token is allowed to see this repository.`
+      : t`Not found on GitHub (404). It may be private: connect a GitHub token that can see it.`;
   }
   if (status === 403) {
-    return `GitHub refused this (403: ${message}). The token may not have the permission it needs, such as Contents: Read and write.`;
+    return t`GitHub refused this (403: ${message}). The token may not have the permission it needs, such as Contents: Read and write.`;
   }
-  return `GitHub said ${status}: ${message}`;
+  return t`GitHub said ${status}: ${message}`;
 }
 
 function safeJson(text: string): unknown {

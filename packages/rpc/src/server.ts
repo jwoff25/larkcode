@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import { z } from "zod";
 import {
   isMethodName,
@@ -73,7 +74,7 @@ async function handleMessage(message: unknown, options: ServeRpcOptions): Promis
     options.onBug(err, method);
     return errorResponse(id, {
       code: RPC_ERROR_CODES.internalError,
-      message: "Something went wrong inside LarkCode. The details are in the app's log.",
+      message: t`Something went wrong inside LarkCode. The details are in the app's log.`,
     });
   }
 }

@@ -1,3 +1,4 @@
+import { type Language, type Message, msg, t, textOf } from "@larkcode/i18n";
 import {
   type Checks,
   chunkSettings,
@@ -53,6 +54,8 @@ export type CheckFields = {
 /** The Settings dialog's fields, as typed. `parseSettingsForm` turns them into settings. */
 export type SettingsForm = {
   mode: Mode;
+  /** The conversation language; empty means LarkCode's own. */
+  language: Language | "";
   depth: ProjectSettings["depth"];
   quizMode: QuizMode;
   /** The quiz pass mark, in percent. */
@@ -93,6 +96,7 @@ const EMPTY_MODEL: ModelFields = {
 export function toSettingsForm(settings: ProjectSettings): SettingsForm {
   return {
     mode: settings.mode,
+    language: settings.language ?? "",
     depth: settings.depth,
     quizMode: settings.quiz.mode,
     passPercent: String(Math.round(settings.quiz.passThreshold * 1000) / 10),
@@ -235,7 +239,7 @@ export function parseSettingsForm(form: SettingsForm): ParsedSettingsForm {
   const wholeNumber = (key: string, text: string): number | undefined => {
     const trimmed = text.trim();
     if (!/^\d+$/.test(trimmed) || Number(trimmed) <= 0) {
-      errors[key] = "Enter a whole number above 0.";
+      errors[key] = t`Enter a whole number above 0.`;
       return undefined;
     }
     return Number(trimmed);
@@ -246,7 +250,7 @@ export function parseSettingsForm(form: SettingsForm): ParsedSettingsForm {
   const percentText = form.passPercent.trim();
   const percent = Number(percentText);
   if (percentText === "" || !Number.isFinite(percent) || percent < 0 || percent > 100) {
-    errors.passPercent = "Enter a percentage from 0 to 100.";
+    errors.passPercent = t`Enter a percentage from 0 to 100.`;
   }
   const targetMin = wholeNumber("targetMin", form.targetMin);
   const targetMax = wholeNumber("targetMax", form.targetMax);
@@ -261,9 +265,9 @@ export function parseSettingsForm(form: SettingsForm): ParsedSettingsForm {
     const model = fields.model.trim();
     const baseUrl = fields.baseUrl.trim();
     const apiKeyEnv = fields.apiKeyEnv.trim();
-    if (model === "") errors[`${key}.model`] = "Enter the model's name, or set the provider to Not set.";
+    if (model === "") errors[`${key}.model`] = t`Enter the model's name, or set the provider to Not set.`;
     if (fields.provider === "openai-compatible" && baseUrl === "") {
-      errors[`${key}.baseUrl`] = "An OpenAI-compatible server needs its base URL.";
+      errors[`${key}.baseUrl`] = t`An OpenAI-compatible server needs its base URL.`;
     }
     const maxContext = optionalWholeNumber(`${key}.maxContext`, fields.maxContext);
     const maxOutputTokens = optionalWholeNumber(`${key}.maxOutputTokens`, fields.maxOutputTokens);
@@ -283,6 +287,7 @@ export function parseSettingsForm(form: SettingsForm): ParsedSettingsForm {
 
   const parsed = ProjectSettingsSchema.safeParse({
     mode: form.mode,
+    ...(form.language === "" ? {} : { language: form.language }),
     depth: form.depth,
     quiz: { mode: form.quizMode, passThreshold: percent / 100 },
     manualTests: { mode: form.manualTestMode },
@@ -296,7 +301,7 @@ export function parseSettingsForm(form: SettingsForm): ParsedSettingsForm {
   if (parsed.success) return { ok: true, settings: parsed.data };
   for (const issue of parsed.error.issues) {
     const key = fieldKey(issue.path);
-    errors[key] ??= BUDGET_MESSAGES[issue.message] ?? capitalise(issue.message);
+    errors[key] ??= budgetMessage(issue.message) ?? capitalise(issue.message);
   }
   return { ok: false, errors };
 }
@@ -314,12 +319,12 @@ function parseCheckFields(fields: CheckFields, errors: Record<string, string>): 
   if (seconds !== "") {
     const timeoutMs = Math.round(Number(seconds) * 1000);
     if (Number.isFinite(timeoutMs) && timeoutMs > 0) checks.timeoutMs = timeoutMs;
-    else errors["checks.timeoutSeconds"] = "Enter a number of seconds above 0.";
+    else errors["checks.timeoutSeconds"] = t`Enter a number of seconds above 0.`;
   }
   const previewUrl = fields.previewUrl.trim();
   const previewCommand = fields.previewCommand.trim();
   if (previewCommand !== "" && previewUrl === "") {
-    errors["checks.previewUrl"] = "Enter the address the dev server serves, such as http://localhost:{port}/.";
+    errors["checks.previewUrl"] = t`Enter the address the dev server serves, such as http://localhost:{port}/.`;
   } else if (previewUrl !== "") {
     const parsed = previewCommand === "" ? undefined : parseCommandLine(previewCommand);
     if (parsed?.ok === false) errors["checks.previewCommand"] = parsed.error;
@@ -329,10 +334,15 @@ function parseCheckFields(fields: CheckFields, errors: Record<string, string>): 
 }
 
 /** The budget's order rules, in the dialog's words. */
-const BUDGET_MESSAGES: Readonly<Record<string, string>> = {
-  "targetMin must not exceed targetMax": "The smallest size can't be above the largest.",
-  "targetMax must not exceed boilerplateMax": "The boilerplate limit can't be below the largest size.",
+const BUDGET_MESSAGES: Readonly<Record<string, Message>> = {
+  "targetMin must not exceed targetMax": msg("The smallest size can't be above the largest."),
+  "targetMax must not exceed boilerplateMax": msg("The boilerplate limit can't be below the largest size."),
 };
+
+function budgetMessage(problem: string): string | undefined {
+  const message = BUDGET_MESSAGES[problem];
+  return message && textOf(message);
+}
 
 /** The form field an issue at `path` belongs to. */
 function fieldKey(path: readonly PropertyKey[]): string {

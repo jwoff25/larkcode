@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import { useSessionContext } from "./session-context.js";
 
 /**
@@ -9,12 +10,12 @@ export function Toast() {
   if (state.busy || state.notices.length === 0) return null;
   return (
     <div className="toast" role="status">
-      <ul aria-label="What happened">
+      <ul aria-label={t`What happened`}>
         {state.notices.map((notice) => (
           <li key={notice}>{notice}</li>
         ))}
       </ul>
-      <button type="button" className="ghost" onClick={controls.dismissNotices} aria-label="Dismiss">
+      <button type="button" className="ghost" onClick={controls.dismissNotices} aria-label={t`Dismiss`}>
         ×
       </button>
     </div>
@@ -33,7 +34,7 @@ export function StatusBar() {
         </p>
       ) : null}
       {!state.busy && state.notices.length > 0 ? (
-        <ul className="notices" aria-label="What happened">
+        <ul className="notices" aria-label={t`What happened`}>
           {state.notices.map((notice) => (
             <li key={notice}>{notice}</li>
           ))}
@@ -42,9 +43,7 @@ export function StatusBar() {
       {state.error ? (
         <div role="alert" className="error">
           <span>{state.error}</span>
-          <button type="button" onClick={controls.dismissError}>
-            Dismiss
-          </button>
+          <button type="button" onClick={controls.dismissError}>{t`Dismiss`}</button>
         </div>
       ) : null}
     </div>

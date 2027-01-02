@@ -1,3 +1,4 @@
+import { type Message, msg, t, textOf } from "@larkcode/i18n";
 import type { DockLayout, LayoutPreset, LayoutSetting } from "@larkcode/schema";
 import type { DockviewApi } from "dockview-react";
 
@@ -10,27 +11,27 @@ export const DOCK_PANEL_IDS = ["changes", "quiz", "tests", "plan", "code", "hist
 export type DockPanelId = (typeof DOCK_PANEL_IDS)[number];
 export type PanelId = DockPanelId;
 
-export const PANEL_TITLES: Readonly<Record<PanelId, string>> = {
-  changes: "Changes",
-  quiz: "Quiz",
-  tests: "Manual tests",
-  plan: "Plan",
-  code: "Code",
-  history: "History",
-  review: "Review",
+export const PANEL_TITLES: Readonly<Record<PanelId, Message>> = {
+  changes: msg("Changes"),
+  quiz: msg("Quiz"),
+  tests: msg("Manual tests"),
+  plan: msg("Plan"),
+  code: msg("Code"),
+  history: msg("History"),
+  review: msg("Review"),
 };
 
 /** The preset names as the Layout menu shows them. */
-export const PRESET_LABELS: Readonly<Record<LayoutPreset, string>> = {
-  learner: "Learner",
-  pro: "Pro",
-  minimal: "Minimal",
+export const PRESET_LABELS: Readonly<Record<LayoutPreset, Message>> = {
+  learner: msg("Learner"),
+  pro: msg("Pro"),
+  minimal: msg("Minimal"),
 };
 
 type Position = Parameters<DockviewApi["addPanel"]>[0]["position"];
 
 function add(api: DockviewApi, id: DockPanelId, position?: Position, initialWidth?: number): void {
-  api.addPanel({ id, component: id, title: PANEL_TITLES[id], position, initialWidth });
+  api.addPanel({ id, component: id, title: textOf(PANEL_TITLES[id]), position, initialWidth });
 }
 
 /** Every panel as one row of tabs, in working order, so the panel you're reading gets the whole width. */
@@ -102,7 +103,7 @@ export function pruneDock(dock: DockLayout): DockLayout {
   const panels = Object.fromEntries(
     Object.entries(dock.panels)
       .filter(([id]) => keep.has(id))
-      .map(([id, panel]) => [id, isJson(panel) ? { ...panel, title: PANEL_TITLES[id as DockPanelId] } : panel]),
+      .map(([id, panel]) => [id, isJson(panel) ? { ...panel, title: textOf(PANEL_TITLES[id as DockPanelId]) } : panel]),
   );
   return { ...dock, grid: { ...dock.grid, root }, panels };
 }

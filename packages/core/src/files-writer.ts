@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { ModelProvider } from "@larkcode/providers";
 import { modelName, narrate } from "./activity.js";
 import type { CheckWorktree } from "./checks.js";
@@ -98,11 +99,11 @@ export class FilesWriter<TInput extends { problems?: Problems }, TOutput extends
       if (outcome.reason === "spent") return this.finishFrom(outcome.done, input);
       wasRefused = outcome.reason === "refused";
       const why = wasRefused
-        ? `${modelName(provider.id)} doesn't take tools here`
-        : `${modelName(provider.id)} isn't getting anywhere working step by step`;
+        ? t`${modelName(provider.id)} doesn't take tools here`
+        : t`${modelName(provider.id)} isn't getting anywhere working step by step`;
       const hasChanges =
         outcome.reason === "stuck" && (outcome.done.files.length > 0 || outcome.done.deleted !== undefined);
-      narrate(`${why}, so I'm asking it for ${hasChanges ? "the rest" : "the whole chunk"} in one answer instead.`);
+      narrate(t`${why}, so I'm asking it for ${hasChanges ? t`the rest` : t`the whole chunk`} in one answer instead.`);
       if (outcome.reason === "stuck" && hasChanges) return this.finishFrom(outcome.done, input);
     }
     const answer = await runFilesRole(provider, this.prompt, input, {

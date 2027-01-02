@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { t } from "@larkcode/i18n";
 import type { Chunk, Cursor, Phase, Plan, PlanChunk } from "@larkcode/schema";
 import { NotTheCodeError } from "./bug-hunt.js";
 import { forChunk } from "./call-log.js";
@@ -55,7 +56,7 @@ export type NextChunkResult = ({ done: false } & PresentedChunk) | { done: true;
  * in that case stays there, at ALTERNATIVE.
  */
 export async function nextChunk(projectRoot: string, options: NextChunkOptions): Promise<NextChunkResult> {
-  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "write the next chunk");
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), t`write the next chunk`);
   const root = resolve(projectRoot);
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);
@@ -63,7 +64,7 @@ export async function nextChunk(projectRoot: string, options: NextChunkOptions):
   requirePhase(
     cursor,
     ["GENERATE_CHUNK", "ALTERNATIVE", "PRESENT", "QUIZ", "VERIFY", "AWAIT_DECISION"],
-    "show the next chunk",
+    t`show the next chunk`,
   );
   let plan = await store.readPlan();
   const git = new GitHelper(root, { signal: options.signal });
@@ -116,14 +117,12 @@ export async function nextChunk(projectRoot: string, options: NextChunkOptions):
     if (replaced !== undefined) {
       await moveTo(store, cursor, "ALTERNATIVE", { now });
       throw new LarkCodeError(
-        `${conflict} changed while "${planChunk.title}" was being fixed, so LarkCode didn't overwrite it and the ` +
-          "chunk is as it was before the fix. Undo that change, then have the chunk written again.",
+        t`${conflict} changed while "${planChunk.title}" was being fixed, so LarkCode didn't overwrite it and the chunk is as it was before the fix. Undo that change, then have the chunk written again.`,
       );
     }
     await moveTo(store, cursor, "GENERATE_CHUNK", { now });
     throw new LarkCodeError(
-      `${conflict} changed while "${planChunk.title}" was being written, so LarkCode didn't overwrite it. ` +
-        'Run "larkcode next" to write the chunk again on top of your change.',
+      t`${conflict} changed while "${planChunk.title}" was being written, so LarkCode didn't overwrite it. Run "larkcode next" to write the chunk again on top of your change.`,
     );
   }
   // A chunk the user approved before going back past it comes back approved: no quiz, tests or decision again.

@@ -22,6 +22,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@larkcode/i18n": "workspace:*",
     "@larkcode/rpc": "workspace:*",
     "@larkcode/schema": "workspace:*",
     "@xterm/addon-fit": "0.11.0",

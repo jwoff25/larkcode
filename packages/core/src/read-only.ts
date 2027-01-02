@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { ChatMode } from "@larkcode/schema";
 import { LarkCodeError } from "./errors.js";
 import type { HarnessStore } from "./store.js";
@@ -14,7 +15,7 @@ export async function isReadOnly(store: HarnessStore): Promise<boolean> {
 
 /** Why `action` is refused in explain mode, and how to get out of it. */
 export function readOnlyMessage(action: string): string {
-  return `Explain mode is read-only, so LarkCode won't ${action}. Switch the chat to Code or Plan mode first.`;
+  return t`Explain mode is read-only, so LarkCode won't ${action}. Switch the chat to Code or Plan mode first.`;
 }
 
 /**

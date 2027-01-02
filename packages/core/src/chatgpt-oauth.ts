@@ -1,5 +1,6 @@
 import { createHash, createPublicKey, type JsonWebKey, randomBytes, timingSafeEqual, verify } from "node:crypto";
 import { createServer, type Server, type ServerResponse } from "node:http";
+import { msg, t, textOf } from "@larkcode/i18n";
 import { CHATGPT_API_URL } from "@larkcode/providers";
 import { z } from "zod";
 import { errorMessage, LarkCodeError } from "./errors.js";
@@ -47,9 +48,9 @@ class RefusedCodeError extends LarkCodeError {
 }
 
 /** What helps when OpenAI refuses the code: it never says why, and these are the known reasons. */
-const REFUSED_HELP =
-  "ChatGPT allows this for Plus and Pro plans only. If you have one, sign out of chatgpt.com in your browser, then " +
-  "try again.";
+const REFUSED_HELP = msg(
+  "ChatGPT allows this for Plus and Pro plans only. If you have one, sign out of chatgpt.com in your browser, then try again.",
+);
 
 /** The tokens of one sign-in. Never logged, and never part of an error message. */
 export const ChatGptTokensSchema = z.strictObject({
@@ -118,24 +119,23 @@ export async function authorizeChatGpt(
   const listener = await listenForCallback();
   try {
     const { reply, clientId, nonce } = await authorizeWithRetry(options, listener);
-    if (!reply.id_token) throw new LarkCodeError("ChatGPT didn't say who signed in. Try again.");
+    if (!reply.id_token) throw new LarkCodeError(t`ChatGPT didn't say who signed in. Try again.`);
     const claims = await verifyIdToken(reply.id_token, { clientId, nonce }, options);
     if (previous && claims.sub !== previous.subject) {
       throw new LarkCodeError(
-        "That is a different ChatGPT account from the saved one. Choose to use a different account.",
+        t`That is a different ChatGPT account from the saved one. Choose to use a different account.`,
       );
     }
     if (!(reply.scope ?? "").split(" ").includes(PLAN_SCOPE)) {
       throw new LarkCodeError(
-        "You signed in, but LarkCode wasn't allowed to use your ChatGPT plan. Sign in again and allow plan usage " +
-          "(it needs ChatGPT Plus or Pro).",
+        t`You signed in, but LarkCode wasn't allowed to use your ChatGPT plan. Sign in again and allow plan usage (it needs ChatGPT Plus or Pro).`,
       );
     }
     const tokens = toTokens(reply, undefined, options);
-    listener.showResult("You're signed in. You can close this tab and go back to LarkCode.");
+    listener.showResult(t`You're signed in. You can close this tab and go back to LarkCode.`);
     return { identity: { clientId, subject: claims.sub, ...(claims.email ? { email: claims.email } : {}) }, tokens };
   } finally {
-    listener.showResult("The sign-in didn't finish. Go back to LarkCode to see why.");
+    listener.showResult(t`The sign-in didn't finish. Go back to LarkCode to see why.`);
     listener.close();
   }
 }
@@ -160,7 +160,9 @@ async function authorizeWithRetry(options: AuthorizeOptions, listener: CallbackL
     throw second.refusal;
   } catch (err) {
     // OpenAI's page stops accounts it doesn't serve, so a cancelled or timed-out second round needs the help too.
-    throw err instanceof LarkCodeError ? new LarkCodeError(`${err.message} ${REFUSED_HELP}`, { cause: err }) : err;
+    throw err instanceof LarkCodeError
+      ? new LarkCodeError(`${err.message} ${textOf(REFUSED_HELP)}`, { cause: err })
+      : err;
   }
 }
 
@@ -242,7 +244,7 @@ export async function revokeChatGptTokens(
   const { revocation_endpoint } = await discover(options);
   const form = { token: tokens.refreshToken, token_type_hint: "refresh_token", client_id: clientId };
   const response = await callOpenAi(revocation_endpoint, options, new URLSearchParams(form));
-  if (!response.ok) throw new LarkCodeError(`ChatGPT didn't confirm the sign-out (HTTP ${response.status}).`);
+  if (!response.ok) throw new LarkCodeError(t`ChatGPT didn't confirm the sign-out (HTTP ${response.status}).`);
 }
 
 function toTokens(
@@ -252,7 +254,7 @@ function toTokens(
 ): ChatGptTokens {
   const refreshToken = reply.refresh_token ?? oldRefreshToken;
   if (refreshToken === undefined)
-    throw new LarkCodeError("ChatGPT didn't allow LarkCode to stay signed in. Try again.");
+    throw new LarkCodeError(t`ChatGPT didn't allow LarkCode to stay signed in. Try again.`);
   const expiresAt = new Date(now().getTime() + reply.expires_in * 1000).toISOString();
   return { accessToken: reply.access_token, refreshToken, expiresAt };
 }
@@ -260,19 +262,19 @@ function toTokens(
 /** The issued client id from the browser's answer. @throws LarkCodeError when the sign-in was refused. */
 function checkedClientId(answer: URLSearchParams, registeredId: string | undefined, isSavedAccount: boolean): string {
   const error = answer.get("error");
-  if (error === "access_denied") throw new LarkCodeError("The ChatGPT sign-in was declined.");
+  if (error === "access_denied") throw new LarkCodeError(t`The ChatGPT sign-in was declined.`);
   if (error !== null || !answer.get("code")) {
-    const hint = isSavedAccount ? " If it keeps failing, choose to use a different account to connect afresh." : "";
-    throw new LarkCodeError(`ChatGPT didn't complete the sign-in (${error ?? "no code"}). Try again.${hint}`);
+    const hint = isSavedAccount ? t` If it keeps failing, choose to use a different account to connect afresh.` : "";
+    throw new LarkCodeError(t`ChatGPT didn't complete the sign-in (${error ?? t`no code`}). Try again.${hint}`);
   }
   const issued = answer.get("client_id");
   if (registeredId !== undefined) {
     if (issued !== null && issued !== registeredId) {
-      throw new LarkCodeError("ChatGPT answered for a different connection. Try again.");
+      throw new LarkCodeError(t`ChatGPT answered for a different connection. Try again.`);
     }
     return registeredId;
   }
-  if (!issued || issued === NEW_CLIENT_ID) throw new LarkCodeError("ChatGPT didn't register LarkCode. Try again.");
+  if (!issued || issued === NEW_CLIENT_ID) throw new LarkCodeError(t`ChatGPT didn't register LarkCode. Try again.`);
   return issued;
 }
 
@@ -285,16 +287,16 @@ async function requestTokens(
   if (!response.ok) {
     const code = oauthErrorCode(json);
     if (form.grant_type === "refresh_token" && code !== undefined && ENDED_CODES.has(code)) {
-      throw new ChatGptSessionEndedError("Your ChatGPT sign-in has ended.");
+      throw new ChatGptSessionEndedError(t`Your ChatGPT sign-in has ended.`);
     }
     if (form.grant_type === "authorization_code" && code === "invalid_grant") {
-      throw new RefusedCodeError("ChatGPT refused the sign-in (invalid_grant).");
+      throw new RefusedCodeError(t`ChatGPT refused the sign-in (invalid_grant).`);
     }
-    throw new LarkCodeError(`ChatGPT refused the sign-in (${code ?? `HTTP ${response.status}`}). Try again.`);
+    throw new LarkCodeError(t`ChatGPT refused the sign-in (${code ?? t`HTTP ${response.status}`}). Try again.`);
   }
   const parsed = TokenReplySchema.safeParse(json);
   // The reply holds tokens, so say nothing of what was in it.
-  if (!parsed.success) throw new LarkCodeError("ChatGPT's sign-in reply wasn't what LarkCode expected. Try again.");
+  if (!parsed.success) throw new LarkCodeError(t`ChatGPT's sign-in reply wasn't what LarkCode expected. Try again.`);
   return parsed.data;
 }
 
@@ -312,7 +314,7 @@ async function verifyIdToken(
   expected: { clientId: string; nonce: string },
   options: OAuthOptions,
 ): Promise<z.infer<typeof IdTokenSchema>> {
-  const invalid = () => new LarkCodeError("ChatGPT's proof of who signed in didn't check out. Try again.");
+  const invalid = () => new LarkCodeError(t`ChatGPT's proof of who signed in didn't check out. Try again.`);
   const [header = "", payload = "", signature = "", ...extra] = idToken.split(".");
   const parsedHeader = JwtHeaderSchema.safeParse(decodePart(header));
   const claims = IdTokenSchema.safeParse(decodePart(payload));
@@ -322,7 +324,7 @@ async function verifyIdToken(
   const { jwks_uri } = await discover(options);
   const response = await callOpenAi(jwks_uri, options);
   const jwks = JwksSchema.safeParse(await response.json().catch(() => undefined));
-  if (!response.ok || !jwks.success) throw new LarkCodeError("ChatGPT's sign-in keys couldn't be read. Try again.");
+  if (!response.ok || !jwks.success) throw new LarkCodeError(t`ChatGPT's sign-in keys couldn't be read. Try again.`);
   const kty = alg === "RS256" ? "RSA" : "EC";
   const jwk = jwks.data.keys.find((key) => key.kid === kid && key.kty === kty);
   if (!jwk || !hasValidSignature(`${header}.${payload}`, signature, jwk as JsonWebKey)) throw invalid();
@@ -367,7 +369,7 @@ async function discover(options: OAuthOptions): Promise<z.infer<typeof Discovery
   const response = await callOpenAi(DISCOVERY_URL, options);
   const parsed = DiscoverySchema.safeParse(await response.json().catch(() => undefined));
   if (!response.ok || !parsed.success || !Object.values(parsed.data).every((url) => new URL(url).origin === ISSUER)) {
-    throw new LarkCodeError("ChatGPT's sign-in service isn't answering properly. Try again shortly.");
+    throw new LarkCodeError(t`ChatGPT's sign-in service isn't answering properly. Try again shortly.`);
   }
   return parsed.data;
 }
@@ -384,7 +386,7 @@ async function callOpenAi(url: string, options: OAuthOptions, form?: URLSearchPa
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch (err) {
-    throw new LarkCodeError(`Couldn't reach ChatGPT's sign-in service: ${errorMessage(err)}`, { cause: err });
+    throw new LarkCodeError(t`Couldn't reach ChatGPT's sign-in service: ${errorMessage(err)}`, { cause: err });
   }
 }
 
@@ -432,7 +434,9 @@ async function listenForCallback(): Promise<CallbackListener> {
         const onStop = () =>
           reject(
             new LarkCodeError(
-              signal?.aborted ? "The ChatGPT sign-in was cancelled." : "The ChatGPT sign-in took too long. Try again.",
+              signal?.aborted
+                ? t`The ChatGPT sign-in was cancelled.`
+                : t`The ChatGPT sign-in took too long. Try again.`,
             ),
           );
         if (stop.aborted) return onStop();
@@ -474,7 +478,7 @@ function hasState(query: URLSearchParams, state: string): boolean {
 function listen(server: Server): Promise<number> {
   return new Promise((resolve, reject) => {
     server.once("error", (err) =>
-      reject(new LarkCodeError(`Couldn't start the sign-in: ${errorMessage(err)}`, { cause: err })),
+      reject(new LarkCodeError(t`Couldn't start the sign-in: ${errorMessage(err)}`, { cause: err })),
     );
     server.listen(0, "127.0.0.1", () => {
       const address = server.address();

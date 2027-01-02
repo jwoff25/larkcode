@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { type Message, msg, t, textOf } from "@larkcode/i18n";
 import type { ModelProvider, TextRequest, TextResponse } from "@larkcode/providers";
 import type { Role } from "@larkcode/schema";
 
@@ -73,10 +74,14 @@ export async function trackActivity<T>(message: string, action: () => Promise<T>
   reportActivity({ key, message: `${message}...` });
   try {
     const result = await action();
-    reportActivity({ key, message: `${message}: done in ${formatDuration(Date.now() - startedAt)}`, done: true });
+    reportActivity({ key, message: t`${message}: done in ${formatDuration(Date.now() - startedAt)}`, done: true });
     return result;
   } catch (err) {
-    reportActivity({ key, message: `${message}: stopped after ${formatDuration(Date.now() - startedAt)}`, done: true });
+    reportActivity({
+      key,
+      message: t`${message}: stopped after ${formatDuration(Date.now() - startedAt)}`,
+      done: true,
+    });
     throw err;
   }
 }
@@ -85,12 +90,12 @@ export async function trackActivity<T>(message: string, action: () => Promise<T>
 export const MODEL_ACTIVITY_INTERVAL_MS = 1_000;
 
 /** What each role is called in progress lines. */
-const ROLE_NAMES: Readonly<Record<Role, string>> = {
-  planner: "Planner",
-  chunker: "Chunker",
-  explainer: "Explainer",
-  reconciler: "Reviewer",
-  quizmaster: "Quizmaster",
+const ROLE_NAMES: Readonly<Record<Role, Message>> = {
+  planner: msg("Planner"),
+  chunker: msg("Chunker"),
+  explainer: msg("Explainer"),
+  reconciler: msg("Reviewer"),
+  quizmaster: msg("Quizmaster"),
 };
 
 /**
@@ -99,7 +104,7 @@ const ROLE_NAMES: Readonly<Record<Role, string>> = {
  * here as a sign of life.
  */
 export function reportingCalls(provider: ModelProvider, role: Role, now: () => number = Date.now): ModelProvider {
-  const who = `${ROLE_NAMES[role]} (${modelName(provider.id)})`;
+  const who = `${textOf(ROLE_NAMES[role])} (${modelName(provider.id)})`;
   return {
     id: provider.id,
     capabilities: provider.capabilities,
@@ -116,11 +121,11 @@ export function reportingCalls(provider: ModelProvider, role: Role, now: () => n
         reportedAt = at;
         report(
           written > 0
-            ? `${who} is writing its answer: ${formatCount(written)} characters so far`
-            : `${who} is thinking: ${formatCount(thought)} characters of reasoning so far`,
+            ? t`${who} is writing its answer: ${formatCount(written)} characters so far`
+            : t`${who} is thinking: ${formatCount(thought)} characters of reasoning so far`,
         );
       };
-      report(`Waiting for the ${who.replace(/^\w/, (c) => c.toLowerCase())}...`);
+      report(t`Waiting for the ${who.replace(/^\w/, (c) => c.toLowerCase())}...`);
       try {
         const response = await provider.generateText({
           ...request,
@@ -135,10 +140,10 @@ export function reportingCalls(provider: ModelProvider, role: Role, now: () => n
             progress();
           },
         });
-        reportActivity({ key, message: `${who} answered in ${formatDuration(now() - startedAt)}`, done: true });
+        reportActivity({ key, message: t`${who} answered in ${formatDuration(now() - startedAt)}`, done: true });
         return response;
       } catch (err) {
-        reportActivity({ key, message: `${who} stopped after ${formatDuration(now() - startedAt)}`, done: true });
+        reportActivity({ key, message: t`${who} stopped after ${formatDuration(now() - startedAt)}`, done: true });
         throw err;
       }
     },

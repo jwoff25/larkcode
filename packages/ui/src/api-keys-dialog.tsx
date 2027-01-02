@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { ApiKeyStatus, ApiKeysView } from "@larkcode/rpc";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { ChatGptConnection } from "./chatgpt-connection.js";
@@ -7,13 +8,13 @@ import { useSessionContext } from "./session-context.js";
 /** Where a key comes from, in words. */
 export function keySource(key: ApiKeyStatus): string {
   if (key.saved) {
-    if (key.inEnvironment) return "Saved in LarkCode (used instead of the environment's)";
+    if (key.inEnvironment) return t`Saved in LarkCode (used instead of the environment's)`;
     return key.inKeysFile
-      ? "Saved in LarkCode (used instead of the one saved with larkcode keys)"
-      : "Saved in LarkCode";
+      ? t`Saved in LarkCode (used instead of the one saved with larkcode keys)`
+      : t`Saved in LarkCode`;
   }
-  if (key.inEnvironment) return "From the environment";
-  return key.inKeysFile ? "Saved with larkcode keys" : "Not set";
+  if (key.inEnvironment) return t`From the environment`;
+  return key.inKeysFile ? t`Saved with larkcode keys` : t`Not set`;
 }
 
 /**
@@ -57,21 +58,15 @@ export function ApiKeysDialog({ onClose }: { onClose: () => void }) {
   return (
     <DialogBackdrop canDismiss={!isSaving && !isSigningIn && !hasDrafts} onDismiss={onClose}>
       <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="dialog api-keys">
-        <h2 id={titleId}>API keys</h2>
+        <h2 id={titleId}>{t`API keys`}</h2>
         <ChatGptConnection onSigningIn={setSigningIn} />
-        <p className="muted">
-          Models read their key from an environment variable. Save a key here to use LarkCode without starting it from a
-          terminal. Saved keys are encrypted with your system keychain and never written to the project.
-        </p>
+        <p className="muted">{t`Models read their key from an environment variable. Save a key here to use LarkCode without starting it from a terminal. Saved keys are encrypted with your system keychain and never written to the project.`}</p>
         {view === undefined ? (
-          <p>Loading…</p>
+          <p>{t`Loading…`}</p>
         ) : (
           <>
             {view.canSave ? null : (
-              <p role="alert">
-                This system has no keychain LarkCode can use, so keys can't be saved here. Set them in the environment
-                you start LarkCode from.
-              </p>
+              <p role="alert">{t`This system has no keychain LarkCode can use, so keys can't be saved here. Set them in the environment you start LarkCode from.`}</p>
             )}
             <ul className="key-list">
               {view.keys.map((key) => (
@@ -98,9 +93,7 @@ export function ApiKeysDialog({ onClose }: { onClose: () => void }) {
           </>
         )}
         <div className="actions">
-          <button type="button" className="primary" onClick={onClose}>
-            Done
-          </button>
+          <button type="button" className="primary" onClick={onClose}>{t`Done`}</button>
         </div>
       </div>
     </DialogBackdrop>
@@ -138,18 +131,12 @@ function KeyRow({ status, value, onChange, canSave, disabled, onSave, onRemove }
               type="password"
               autoComplete="off"
               spellCheck={false}
-              placeholder={status.saved ? "Paste a new key to replace it" : "Paste the key"}
+              placeholder={status.saved ? t`Paste a new key to replace it` : t`Paste the key`}
               value={value}
               onChange={(event) => onChange(event.target.value)}
             />
-            <button type="submit" disabled={disabled || value.trim() === ""}>
-              Save
-            </button>
-            {status.saved ? (
-              <button type="button" disabled={disabled} onClick={onRemove}>
-                Remove
-              </button>
-            ) : null}
+            <button type="submit" disabled={disabled || value.trim() === ""}>{t`Save`}</button>
+            {status.saved ? <button type="button" disabled={disabled} onClick={onRemove}>{t`Remove`}</button> : null}
           </span>
         ) : null}
       </form>
@@ -182,16 +169,16 @@ function OtherKeyForm({
   };
   return (
     <form className="other-key" onSubmit={(event) => void submit(event)}>
-      <h3>Another variable</h3>
-      <p className="muted">For a model whose apiKeyEnv names its own variable, such as WORK_ANTHROPIC_KEY.</p>
-      <label htmlFor={nameId}>Variable name</label>
+      <h3>{t`Another variable`}</h3>
+      <p className="muted">{t`For a model whose apiKeyEnv names its own variable, such as WORK_ANTHROPIC_KEY.`}</p>
+      <label htmlFor={nameId}>{t`Variable name`}</label>
       <input
         id={nameId}
         spellCheck={false}
         value={name}
         onChange={(event) => onChange({ name: event.target.value, value })}
       />
-      <label htmlFor={valueId}>Key</label>
+      <label htmlFor={valueId}>{t`Key`}</label>
       <input
         id={valueId}
         type="password"
@@ -200,9 +187,7 @@ function OtherKeyForm({
         value={value}
         onChange={(event) => onChange({ name, value: event.target.value })}
       />
-      <button type="submit" disabled={disabled || name.trim() === "" || value.trim() === ""}>
-        Save
-      </button>
+      <button type="submit" disabled={disabled || name.trim() === "" || value.trim() === ""}>{t`Save`}</button>
     </form>
   );
 }

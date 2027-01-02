@@ -1,12 +1,14 @@
+import { type Message, msg, t, textOf } from "@larkcode/i18n";
 import type { WaitingFixView } from "@larkcode/rpc";
 import type { FixPlace } from "@larkcode/schema";
 import { InlineMarkdown } from "./chat/markdown.js";
 import { Question } from "./icons.js";
+import { rich } from "./rich.js";
 import { useHarness, useSessionContext } from "./session-context.js";
 
-const PLACES: readonly { place: FixPlace; label: string }[] = [
-  { place: "next", label: "Next chunk" },
-  { place: "last", label: "Last chunk" },
+const PLACES: readonly { place: FixPlace; label: Message }[] = [
+  { place: "next", label: msg("Next chunk") },
+  { place: "last", label: msg("Last chunk") },
 ];
 
 /**
@@ -17,13 +19,11 @@ export function FixPlaceCard({ fix }: { fix: WaitingFixView }) {
   const { controls } = useSessionContext();
   const { harness } = useHarness();
   return (
-    <section className="chat-question" aria-label={`Where should this fix go: ${fix.title}`}>
+    <section className="chat-question" aria-label={t`Where should this fix go: ${fix.title}`}>
       <div className="chat-question-label">
-        <Question size={12} /> Where should this fix go?
+        <Question size={12} /> {t`Where should this fix go?`}
       </div>
-      <p>
-        <InlineMarkdown text={fix.title} /> gets a chunk of its own.
-      </p>
+      <p>{rich`${<InlineMarkdown text={fix.title} />} gets a chunk of its own.`}</p>
       <ol className="question-options">
         {PLACES.map(({ place, label }, i) => (
           <li key={place}>
@@ -36,7 +36,7 @@ export function FixPlaceCard({ fix }: { fix: WaitingFixView }) {
               <span className="question-option-key" aria-hidden="true">
                 {i + 1}
               </span>
-              <span>{label}</span>
+              <span>{textOf(label)}</span>
             </button>
           </li>
         ))}

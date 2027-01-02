@@ -1,3 +1,4 @@
+import { type Message, msg, t, textOf } from "@larkcode/i18n";
 import type { ApiKeysView, ChatGptStatusView } from "@larkcode/rpc";
 import {
   DEFAULT_API_KEY_ENV,
@@ -9,26 +10,27 @@ import {
   SetupProviderSchema,
 } from "@larkcode/schema";
 import { useEffect, useState } from "react";
+import { rich } from "./rich.js";
 import { useSessionContext } from "./session-context.js";
 
-const MODE_DESCRIPTIONS: Readonly<Record<Mode, string>> = {
-  learn: "Learn: deep explanations of every chunk.",
-  pro: "Pro: short why-notes and fast approvals.",
-  custom: "Custom: start from the defaults and tune them in Settings.",
+const MODE_DESCRIPTIONS: Readonly<Record<Mode, Message>> = {
+  learn: msg("Learn: deep explanations of every chunk."),
+  pro: msg("Pro: short why-notes and fast approvals."),
+  custom: msg("Custom: start from the defaults and tune them in Settings."),
 };
 
-const PROVIDER_NAMES: Readonly<Record<SetupProvider, string>> = {
-  anthropic: "Anthropic (Claude)",
-  openai: "OpenAI",
-  chatgpt: "ChatGPT plan (sign in, no key)",
-  google: "Google (Gemini)",
-  deepseek: "DeepSeek",
-  qwen: "Qwen (Alibaba Cloud)",
-  "alibaba-token-plan": "Alibaba Token Plan (subscription)",
-  kimi: "Kimi (Moonshot AI)",
-  glm: "GLM (Z.ai / Zhipu)",
-  minimax: "MiniMax",
-  ollama: "Ollama (local models)",
+const PROVIDER_NAMES: Readonly<Record<SetupProvider, Message>> = {
+  anthropic: msg("Anthropic (Claude)"),
+  openai: msg("OpenAI"),
+  chatgpt: msg("ChatGPT plan (sign in, no key)"),
+  google: msg("Google (Gemini)"),
+  deepseek: msg("DeepSeek"),
+  qwen: msg("Qwen (Alibaba Cloud)"),
+  "alibaba-token-plan": msg("Alibaba Token Plan (subscription)"),
+  kimi: msg("Kimi (Moonshot AI)"),
+  glm: msg("GLM (Z.ai / Zhipu)"),
+  minimax: msg("MiniMax"),
+  ollama: msg("Ollama (local models)"),
 };
 
 /** Whether `provider` can run with the keys and the ChatGPT sign-in the app knows about. */
@@ -85,22 +87,18 @@ export function SetupScreen({ projectName, onOpenApiKeys, keysVersion }: Props) 
   return (
     <main className="start">
       <h1>{projectName}</h1>
-      <p>
-        LarkCode isn't set up in this folder yet. Setting it up creates a git repository if there isn't one, and
-        .gitignore rules that keep .env files and node_modules/ out of your commits. LarkCode's own files stay outside
-        your project.
-      </p>
+      <p>{t`LarkCode isn't set up in this folder yet. Setting it up creates a git repository if there isn't one, and .gitignore rules that keep .env files and node_modules/ out of your commits. LarkCode's own files stay outside your project.`}</p>
       <fieldset>
-        <legend>How should LarkCode explain things?</legend>
+        <legend>{t`How should LarkCode explain things?`}</legend>
         {ModeSchema.options.map((option) => (
           <label key={option} className="radio">
             <input type="radio" name="mode" value={option} checked={mode === option} onChange={() => setMode(option)} />
-            {MODE_DESCRIPTIONS[option]}
+            {textOf(MODE_DESCRIPTIONS[option])}
           </label>
         ))}
       </fieldset>
       <fieldset>
-        <legend>Which models should it use?</legend>
+        <legend>{t`Which models should it use?`}</legend>
         {SetupProviderSchema.options.map((option) => (
           <label key={option} className="radio">
             <input
@@ -110,35 +108,25 @@ export function SetupScreen({ projectName, onOpenApiKeys, keysVersion }: Props) 
               checked={provider === option}
               onChange={() => setPickedProvider(option)}
             />
-            {PROVIDER_NAMES[option]}: {DEFAULT_SETUP_MODELS[option]}
+            {textOf(PROVIDER_NAMES[option])}: {DEFAULT_SETUP_MODELS[option]}
             {keyed.includes(option) ? (
-              <span className="muted"> ({option === "chatgpt" ? "signed in" : "key found"})</span>
+              <span className="muted"> ({option === "chatgpt" ? t`signed in` : t`key found`})</span>
             ) : null}
           </label>
         ))}
         {hasChinaRegion ? (
           <label className="radio">
             <input type="checkbox" checked={isChina} onChange={(event) => setIsChina(event.target.checked)} />
-            My {PROVIDER_NAMES[provider]} account is on the mainland-China platform
+            {t`My ${textOf(PROVIDER_NAMES[provider])} account is on the mainland-China platform`}
           </label>
         ) : null}
-        <p className="muted">Every role starts on this model; change any of them later in Settings.</p>
+        <p className="muted">{t`Every role starts on this model; change any of them later in Settings.`}</p>
       </fieldset>
       {missingKey ? (
-        <p role="note">
-          Add your {missingKey} before you ask for an HLD.{" "}
-          <button type="button" onClick={onOpenApiKeys}>
-            API keys…
-          </button>
-        </p>
+        <p role="note">{rich`Add your ${missingKey} before you ask for an HLD. ${<button type="button" onClick={onOpenApiKeys}>{t`API keys…`}</button>}`}</p>
       ) : null}
       {provider === "chatgpt" && chatGpt?.isSignedIn === false ? (
-        <p role="note">
-          Sign in to ChatGPT (Plus or Pro) before you ask for an HLD.{" "}
-          <button type="button" onClick={onOpenApiKeys}>
-            Sign in…
-          </button>
-        </p>
+        <p role="note">{rich`Sign in to ChatGPT (Plus or Pro) before you ask for an HLD. ${<button type="button" onClick={onOpenApiKeys}>{t`Sign in…`}</button>}`}</p>
       ) : null}
       <div className="actions">
         <button
@@ -146,14 +134,14 @@ export function SetupScreen({ projectName, onOpenApiKeys, keysVersion }: Props) 
           className="primary"
           disabled={isBusy}
           onClick={() =>
-            void controls.run("Setting up LarkCode", "session.init", { mode, provider, ...(region ? { region } : {}) })
+            void controls.run(t`Setting up LarkCode`, "session.init", { mode, provider, ...(region ? { region } : {}) })
           }
-        >
-          Set up LarkCode here
-        </button>
-        <button type="button" disabled={isBusy} onClick={() => void controls.chooseProject({ inThisWindow: true })}>
-          Open a different folder…
-        </button>
+        >{t`Set up LarkCode here`}</button>
+        <button
+          type="button"
+          disabled={isBusy}
+          onClick={() => void controls.chooseProject({ inThisWindow: true })}
+        >{t`Open a different folder…`}</button>
       </div>
     </main>
   );

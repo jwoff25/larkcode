@@ -1,3 +1,5 @@
+import { t } from "@larkcode/i18n";
+
 /** A provider can't be created from its config, for example because its API key variable is unset. */
 export class ProviderConfigError extends Error {
   override name = "ProviderConfigError";
@@ -41,8 +43,8 @@ export class StructuredOutputError extends Error {
     readonly providerId: string,
     readonly attempts: readonly RejectedAttempt[],
   ) {
-    const last = attempts.at(-1)?.problem ?? "no attempts were made";
-    super(`${providerId} gave no valid output after ${attempts.length} attempt(s). Last problem: ${last}`);
+    const last = attempts.at(-1)?.problem ?? t`no attempts were made`;
+    super(t`${providerId} gave no valid output after ${attempts.length} attempt(s). Last problem: ${last}`);
   }
 }
 

@@ -35,6 +35,18 @@ async function project() {
 }
 
 describe("larkcode config", () => {
+  it("sets the project's conversation language, which follows LarkCode's until then", async () => {
+    const { io, out, config } = await project();
+    expect(await run(["config"], io)).toBe(0);
+    expect(out.join("\n")).toMatch(/^ *language +same as LarkCode$/m);
+
+    expect(await run(["config", "set", "language", "ja"], io)).toBe(0);
+    expect((await config()).language).toBe("ja");
+    expect(await run(["config", "unset", "language"], io)).toBe(0);
+    expect((await config()).language).toBeUndefined();
+    expect(await run(["config", "set", "language", "xx"], io)).toBe(1);
+  });
+
   it("shows every setting", async () => {
     const { io, out } = await project();
     expect(await run(["config"], io)).toBe(0);

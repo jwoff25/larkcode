@@ -1,8 +1,10 @@
+import { type Language, type TextTag, translator } from "@larkcode/i18n";
 import type { MessageImage, ModelProvider } from "@larkcode/providers";
 import { type Budget, ChunkIdSchema, type Plan, type PlanAddition, type PlanChunk, type Role } from "@larkcode/schema";
 import { z } from "zod";
 import { LLD_CHANGES_RULE } from "./changes-only.js";
 import { MAX_PLAN_CHUNKS } from "./chunk-plan.js";
+import { decisionsLogAt } from "./document-language.js";
 import { GitHelper } from "./git.js";
 import {
   type LldDesign,
@@ -167,6 +169,8 @@ export interface PlanAdditionContext extends Omit<AdditionInput, "project"> {
   root: string;
   lld: string;
   budget: Budget;
+  /** The project's conversation language, for the headings. */
+  language: Language;
   /** Images the user attached to the request; only the planner sees them. */
   images: readonly MessageImage[];
   providerFor: (role: Role) => ModelProvider;
@@ -179,7 +183,7 @@ export interface PlanAdditionContext extends Omit<AdditionInput, "project"> {
  * @throws LarkCodeError when a model fails.
  */
 export async function draftPlanAddition(context: PlanAdditionContext): Promise<PlanAddition> {
-  const { root, plan, request, revision, images, providerFor, signal } = context;
+  const { root, plan, request, revision, images, language, providerFor, signal } = context;
   const [planner, chunker] = [providerFor("planner"), providerFor("chunker")];
   const git = new GitHelper(root, { signal });
   const snapshot = await readProjectSnapshot(await git.listFiles(), workingTreeReader(root));
@@ -189,50 +193,54 @@ export async function draftPlanAddition(context: PlanAdditionContext): Promise<P
   const explorer = snapshotExplorer((paths) => workingTreeSource(git, root, paths), shown);
   const input = { ...context, project: renderSnapshot(shown) };
   const { value: hld } = await runRole(planner, hldAdditionPrompt, input, { signal, images, explorer });
-  const hldAddition = renderHldAddition(hld);
+  const hldAddition = renderHldAddition(hld, translator(language));
 
   // The new chunks may also change what the chunks still to come will have added.
   const paths = [...new Set([...snapshot.paths, ...plan.chunks.flatMap((chunk) => chunk.files)])];
   const { value } = await runRole(chunker, chunksPrompt(paths, plan), { ...input, hldAddition }, { signal, explorer });
   return {
     hld: hldAddition,
-    lld: renderLldAddition(value.design),
+    lld: renderLldAddition(value.design, language),
     chunks: value.chunks.map((chunk) => ({ ...chunk, status: "pending", attempts: [] })),
     before: value.before,
   };
 }
 
-function renderHldAddition({ summary, changes, requirements, decisions }: HldAddition): string {
+function renderHldAddition({ summary, changes, requirements, decisions }: HldAddition, say: TextTag): string {
   const list = (heading: string, items: readonly string[]) =>
     items.length === 0 ? [] : [`### ${heading}\n\n${items.map((item) => `- ${item.trim()}`).join("\n")}`];
   return [
     summary.trim(),
-    ...list("Changes to the design", changes),
-    ...list("New requirements", requirements),
-    ...list("Decisions", decisions),
+    ...list(say`Changes to the design`, changes),
+    ...list(say`New requirements`, requirements),
+    ...list(say`Decisions`, decisions),
   ].join("\n\n");
 }
 
-function renderLldAddition({ overview, fileStructure, diagrams, dataSchemas }: LldDesign): string {
+function renderLldAddition({ overview, fileStructure, diagrams, dataSchemas }: LldDesign, language: Language): string {
+  const say = translator(language);
   return [
     overview.trim(),
-    `### File structure\n\n\`\`\`text\n${fileStructure.trim()}\n\`\`\``,
-    ...(diagrams.length === 0 ? [] : [renderFigures("### Diagrams", diagrams)]),
-    `### Data schemas\n\n${dataSchemas.trim()}`,
+    `${say`### File structure`}\n\n\`\`\`text\n${fileStructure.trim()}\n\`\`\``,
+    ...(diagrams.length === 0 ? [] : [renderFigures(say`### Diagrams`, diagrams, language)]),
+    `${say`### Data schemas`}\n\n${dataSchemas.trim()}`,
   ].join("\n\n");
 }
 
-/** Where LarkCode logs decisions made while chunks are delivered; it stays the document's last section. */
-const DECISIONS_LOG = /^## Decisions log\s*$/m;
-
 /** A design document (`spec.md` or `lld.md`) with what a big request adds to it, unless it is in there already. */
-export function withAddition(document: string, title: string, addition: string, request?: string): string {
-  const asked = request === undefined ? "" : `\n\n${quote(`You asked: ${request.trim()}`)}`;
-  const section = `## Added: ${title}${asked}\n\n${addition.trim()}`;
+export function withAddition(
+  document: string,
+  title: string,
+  addition: string,
+  { request, language = "en" }: { request?: string; language?: Language } = {},
+): string {
+  const say = translator(language);
+  const asked = request === undefined ? "" : `\n\n${quote(say`You asked: ${request.trim()}`)}`;
+  const section = `${say`## Added: ${title}`}${asked}\n\n${addition.trim()}`;
   if (document.includes(section)) return document;
-  const log = DECISIONS_LOG.exec(document);
-  if (!log) return `${document.trimEnd()}\n\n${section}\n`;
-  return `${document.slice(0, log.index).trimEnd()}\n\n${section}\n\n${document.slice(log.index)}`;
+  const log = decisionsLogAt(document);
+  if (log === undefined) return `${document.trimEnd()}\n\n${section}\n`;
+  return `${document.slice(0, log).trimEnd()}\n\n${section}\n\n${document.slice(log)}`;
 }
 
 function quote(text: string): string {

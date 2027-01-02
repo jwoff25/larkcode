@@ -1,3 +1,4 @@
+import { type Message, msg, t, textOf } from "@larkcode/i18n";
 import type { HarnessView } from "@larkcode/rpc";
 import type { Phase } from "@larkcode/schema";
 import { useState } from "react";
@@ -11,21 +12,21 @@ const NO_TASK_PHASES: readonly Phase[] = ["INIT", "SPEC"];
 /** Phases before the spec is approved, with no plan to start over from. */
 const NO_PLAN_PHASES: readonly Phase[] = ["INIT", "SPEC", "SPEC_REVIEW", "ANSWER_KEY", "PLAN"];
 
-const CHOICES: ReadonlyArray<{ to: StartOverTarget; label: string; confirm: string }> = [
+const CHOICES: ReadonlyArray<{ to: StartOverTarget; label: Message; confirm: Message }> = [
   {
     to: "plan",
-    label: "From the LLD",
-    confirm: "Takes every delivered chunk out of your files and waits at the LLD's review.",
+    label: msg("From the LLD"),
+    confirm: msg("Takes every delivered chunk out of your files and waits at the LLD's review."),
   },
   {
     to: "spec",
-    label: "From the HLD",
-    confirm: "Takes every delivered chunk out of your files, drops the LLD and waits at the HLD's review.",
+    label: msg("From the HLD"),
+    confirm: msg("Takes every delivered chunk out of your files, drops the LLD and waits at the HLD's review."),
   },
   {
     to: "fresh",
-    label: "New task",
-    confirm: "Takes every delivered chunk out of your files and clears the HLD, for a new request.",
+    label: msg("New task"),
+    confirm: msg("Takes every delivered chunk out of your files and clears the HLD, for a new request."),
   },
 ];
 
@@ -68,14 +69,12 @@ export function StartOverMenu({ harness, disabled }: { harness: HarnessView; dis
         aria-expanded={isOpen}
         disabled={disabled}
         onClick={() => setOpen(!isOpen)}
-      >
-        Start fresh…
-      </button>
+      >{t`Start fresh…`}</button>
       {isOpen ? (
         <span className="start-over-choices">
           {CHOICES.filter((c) => targets.includes(c.to)).map((c) => (
             <button key={c.to} type="button" disabled={disabled} onClick={() => setPicked(c.to)}>
-              {c.label}
+              {textOf(c.label)}
             </button>
           ))}
         </span>
@@ -97,7 +96,10 @@ export function StartOverConfirm({
   const { controls } = useSessionContext();
   return (
     <div className="start-over-confirm">
-      <p>{CHOICES.find((c) => c.to === target)?.confirm} Everything as it is now is saved in a checkpoint first.</p>
+      <p>
+        {CHOICES.filter((c) => c.to === target).map((c) => textOf(c.confirm))}{" "}
+        {t`Everything as it is now is saved in a checkpoint first.`}
+      </p>
       <div className="decision-actions">
         <button
           type="button"
@@ -105,21 +107,17 @@ export function StartOverConfirm({
           disabled={disabled}
           onClick={() => {
             onClose();
-            void controls.run(RUN_LABELS[target], "session.restart", { to: target });
+            void controls.run(textOf(RUN_LABELS[target]), "session.restart", { to: target });
           }}
-        >
-          Start fresh
-        </button>
-        <button type="button" onClick={onClose}>
-          Never mind
-        </button>
+        >{t`Start fresh`}</button>
+        <button type="button" onClick={onClose}>{t`Never mind`}</button>
       </div>
     </div>
   );
 }
 
-const RUN_LABELS: Readonly<Record<StartOverTarget, string>> = {
-  plan: "Start fresh from the LLD",
-  spec: "Start fresh from the HLD",
-  fresh: "Start a new task",
+const RUN_LABELS: Readonly<Record<StartOverTarget, Message>> = {
+  plan: msg("Start fresh from the LLD"),
+  spec: msg("Start fresh from the HLD"),
+  fresh: msg("Start a new task"),
 };

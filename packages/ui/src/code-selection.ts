@@ -1,4 +1,5 @@
-import { type CodeSelection, MAX_CODE_SELECTION_CHARS } from "@larkcode/schema";
+import { t } from "@larkcode/i18n";
+import { type CodeSelection, isTerminalSelection, MAX_CODE_SELECTION_CHARS } from "@larkcode/schema";
 import type { CodeRow } from "./annotated-code.js";
 
 /** Selected rows of a code view, by index into its rows; `anchor` is where the selection started. */
@@ -38,11 +39,11 @@ export function selectionFromRows(
     r.kind === "line" || r.kind === "hunk" ? r.text : `${DIFF_MARKERS[r.kind]}${r.text}`,
   );
   const joined = text.join("\n");
-  if (joined.trim() === "") return { ok: false, error: "Those lines are empty. Select some code to ask about." };
+  if (joined.trim() === "") return { ok: false, error: t`Those lines are empty. Select some code to ask about.` };
   if (joined.length > MAX_CODE_SELECTION_CHARS) {
     return {
       ok: false,
-      error: `That's ${joined.length.toLocaleString("en-US")} characters of code. Select at most ${MAX_CODE_SELECTION_CHARS.toLocaleString("en-US")} to ask about.`,
+      error: t`That's ${joined.length.toLocaleString("en-US")} characters of code. Select at most ${MAX_CODE_SELECTION_CHARS.toLocaleString("en-US")} to ask about.`,
     };
   }
   return {
@@ -54,4 +55,13 @@ export function selectionFromRows(
       text: joined,
     },
   };
+}
+
+/** What the user selected, in a few words: "lines 3–9 of src/app.ts". */
+export function selectionLabel(selection: CodeSelection): string {
+  if (isTerminalSelection(selection)) return t`output from terminal ${selection.terminal}`;
+  const { startLine, endLine } = selection.range;
+  return startLine === endLine
+    ? t`line ${startLine} of ${selection.file}`
+    : t`lines ${startLine}–${endLine} of ${selection.file}`;
 }

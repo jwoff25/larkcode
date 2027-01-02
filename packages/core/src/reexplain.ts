@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { t } from "@larkcode/i18n";
 import type { ModelProvider } from "@larkcode/providers";
 import type { Chunk, Role } from "@larkcode/schema";
 import { changedFiles } from "./changed-files.js";
@@ -25,11 +26,11 @@ export interface ReexplainOptions extends SessionOptions {
  * @throws LarkCodeError at the wrong phase, or when the explainer fails.
  */
 export async function reexplainChunk(projectRoot: string, options: ReexplainOptions): Promise<Chunk> {
-  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "explain the chunk again");
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), t`explain the chunk again`);
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
   const cursor = await store.readCursor();
-  requirePhase(cursor, ["QUIZ", "VERIFY", "AWAIT_DECISION"], "explain the chunk again");
+  requirePhase(cursor, ["QUIZ", "VERIFY", "AWAIT_DECISION"], t`explain the chunk again`);
   const plan = await store.readPlan();
   const { planChunk, index } = currentChunk(plan, cursor);
   const [chunk, config, spec] = await Promise.all([

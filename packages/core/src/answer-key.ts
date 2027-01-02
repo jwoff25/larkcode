@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { ModelProvider } from "@larkcode/providers";
 import type { CheckCommands, CheckStatus } from "@larkcode/schema";
 import { z } from "zod";
@@ -175,8 +176,7 @@ export async function writeAnswerKey(context: WriteAnswerKeyContext): Promise<Ch
       const outdated = await outdatedAddedDependencies(manifests, latestVersion);
       if (outdated.length > 0) {
         narrate(
-          `The answer key adds older releases than the current ones: ${outdatedList(outdated)}. ` +
-            "I'm asking the planner to start on the current versions instead.",
+          t`The answer key adds older releases than the current ones: ${outdatedList(outdated)}. I'm asking the planner to start on the current versions instead.`,
         );
         failure = { files: value.files, problem: outdatedDependencyIssue(outdated) };
         continue;
@@ -218,12 +218,10 @@ export async function writeAnswerKey(context: WriteAnswerKeyContext): Promise<Ch
     type: "answer-key-unchecked",
     message:
       stopped !== undefined
-        ? `${stopped} Planning goes on with the answer key as it is.`
+        ? t`${stopped} Planning goes on with the answer key as it is.`
         : isEnvironmentFailure(outcome)
-          ? `LarkCode couldn't run the answer key's checks (${summary}). That looks like the environment rather than ` +
-            `the code, so planning goes on without them. Check the "checks" commands in Settings.`
-          : `The answer key still failed its checks (${summary}). Planning goes on with it anyway, so expect to fix ` +
-            "that when the chunks get there.",
+          ? t`LarkCode couldn't run the answer key's checks (${summary}). That looks like the environment rather than the code, so planning goes on without them. Check the "checks" commands in Settings.`
+          : t`The answer key still failed its checks (${summary}). Planning goes on with it anyway, so expect to fix that when the chunks get there.`,
   });
   return {
     sha: last.sha,

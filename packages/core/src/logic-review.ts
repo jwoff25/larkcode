@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import { estimateTokens, type ModelProvider } from "@larkcode/providers";
 import { fileKind, isNewFile, type PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
@@ -205,7 +206,7 @@ export async function reviewChunkLogic(context: LogicReviewContext, input: Logic
   const { project } = await promptAllowance(reviewer);
   let found: ProvableProblem[];
   try {
-    const { value } = await trackActivity("Reviewing the chunk's logic", () =>
+    const { value } = await trackActivity(t`Reviewing the chunk's logic`, () =>
       runRole(
         reviewer,
         prompt,
@@ -216,7 +217,7 @@ export async function reviewChunkLogic(context: LogicReviewContext, input: Logic
     found = value.problems.filter((problem) => problem.stillStands !== false && isGrounded(problem, code));
   } catch (err) {
     if (signal?.aborted || !(err instanceof LarkCodeError)) throw err;
-    narrate(`The logic review of this chunk didn't work (${err.message.split("\n")[0]}), so I went on without it.`);
+    narrate(t`The logic review of this chunk didn't work (${err.message.split("\n")[0]}), so I went on without it.`);
     return [];
   }
   const issues: string[] = [];

@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import { z } from "zod";
 import { ChunkIdSchema, GitShaSchema, ProjectPathSchema } from "./common.js";
 
@@ -148,5 +149,5 @@ export function emptyPlan(): Plan {
  * number only when the plan no longer has the chunk.
  */
 export function chunkName(plan: Pick<Plan, "chunks">, id: string): string {
-  return plan.chunks.find((chunk) => chunk.id === id)?.title ?? `chunk ${id}`;
+  return plan.chunks.find((chunk) => chunk.id === id)?.title ?? t`chunk ${id}`;
 }

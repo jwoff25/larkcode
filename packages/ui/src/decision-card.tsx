@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { HarnessView, ResumeView } from "@larkcode/rpc";
 import type { ChatAttachment, ChatMode, CodeSelection, Phase } from "@larkcode/schema";
 import { type FormEvent, useId, useState } from "react";
@@ -12,6 +13,7 @@ import {
   offeredActions,
   type SessionAction,
 } from "./phase-actions.js";
+import { rich } from "./rich.js";
 import { useSessionContext } from "./session-context.js";
 import { StartOverMenu } from "./start-over.js";
 import { useDoneDismissed } from "./use-done-dismissed.js";
@@ -59,7 +61,9 @@ const MESSAGE_PHASES: readonly Phase[] = ["INIT", "SPEC", "DONE"];
 /** One line on what an interrupted step left, for the card that resumes it. */
 function savedNote(resume: ResumeView): string {
   const count = resume.savedSteps;
-  return `It stopped before finishing, with ${count} finished step${count === 1 ? "" : "s"} saved. Resuming reuses them instead of starting over.`;
+  return count === 1
+    ? t`It stopped before finishing, with 1 finished step saved. Resuming reuses it instead of starting over.`
+    : t`It stopped before finishing, with ${count} finished steps saved. Resuming reuses them instead of starting over.`;
 }
 
 function PhaseCard({
@@ -87,14 +91,14 @@ function PhaseCard({
 
   const index = harness.plan.chunks.findIndex((chunk) => chunk.id === harness.chunkId);
   const current = harness.presented ? harness.plan.chunks[index] : undefined;
-  const position = current ? `${index + 1} of ${harness.plan.chunks.length}` : undefined;
+  const position = current ? t`${index + 1} of ${harness.plan.chunks.length}` : undefined;
   const offersDiscard = harness.phase === "AWAIT_DECISION" || harness.phase === "QUIZ" || harness.phase === "VERIFY";
   // The phase's main step picks up the interrupted one. Going back is never that step.
   const isResuming = resume !== null && actions[0]?.id !== "back";
 
   /** Throws the saved work away and runs the step from its beginning, as the button says. */
   const startOver = async () => {
-    const isDiscarded = await controls.run("Discarding the saved work", "session.discardResume", {});
+    const isDiscarded = await controls.run(t`Discarding the saved work`, "session.discardResume", {});
     if (isDiscarded && actions[0]) await runAction(actions[0].id);
   };
 
@@ -102,7 +106,7 @@ function PhaseCard({
   const isCompact = state.live !== undefined && !isRejecting && !isConfirmingChange;
 
   return (
-    <section className={`decision-card${isCompact ? " is-compact" : ""}`} aria-label="Next step">
+    <section className={`decision-card${isCompact ? " is-compact" : ""}`} aria-label={t`Next step`}>
       <div className="decision-text">
         <div className="decision-title">
           {/* The position and the label stay on one line; the chunk's title takes the rest and wraps. */}
@@ -116,7 +120,13 @@ function PhaseCard({
             </span>
           ) : null}
           {harness.phase === "DONE" ? (
-            <button type="button" className="ghost decision-close" aria-label="Close" title="Close" onClick={dismiss}>
+            <button
+              type="button"
+              className="ghost decision-close"
+              aria-label={t`Close`}
+              title={t`Close`}
+              onClick={dismiss}
+            >
               <Close size={12} />
             </button>
           ) : null}
@@ -127,7 +137,7 @@ function PhaseCard({
             {keptApproved > 0 ? <p className="decision-warning">{invalidatesWarning(keptApproved)}</p> : null}
             {isResuming && resume ? <p className="decision-resume">{savedNote(resume)}</p> : null}
             {isReadOnly ? (
-              <p className="decision-read-only">Explain mode is read-only. Switch to Code or Plan to act on this.</p>
+              <p className="decision-read-only">{t`Explain mode is read-only. Switch to Code or Plan to act on this.`}</p>
             ) : null}
           </>
         )}
@@ -162,13 +172,16 @@ function PhaseCard({
                 else void runAction(action.id);
               }}
             >
-              {isResuming && i === 0 ? `Resume: ${action.label}` : action.label}
+              {isResuming && i === 0 ? t`Resume: ${action.label}` : action.label}
             </button>
           ))}
           {isResuming ? (
-            <button type="button" className="ghost" disabled={isBusy} onClick={() => void startOver()}>
-              Start over
-            </button>
+            <button
+              type="button"
+              className="ghost"
+              disabled={isBusy}
+              onClick={() => void startOver()}
+            >{t`Start over`}</button>
           ) : null}
           <StartOverMenu harness={harness} disabled={isBusy || isReadOnly} />
           {offersDiscard ? (
@@ -179,7 +192,7 @@ function PhaseCard({
                 checked={discardEdits}
                 onChange={(event) => setDiscardEdits(event.target.checked)}
               />
-              <label htmlFor={discardId}>Discard my edits on Reject or Back</label>
+              <label htmlFor={discardId}>{t`Discard my edits on Reject or Back`}</label>
             </span>
           ) : null}
         </div>
@@ -190,11 +203,9 @@ function PhaseCard({
 
 /** Says what changing an approved chunk does to the `count` approved chunks kept after it. */
 function invalidatesWarning(count: number): string {
-  const chunks = count === 1 ? "the approved chunk after it" : `the ${count} approved chunks after it`;
-  return (
-    `Changing this chunk, or rejecting it, undoes the approval of ${chunks}: LarkCode writes ` +
-    `${count === 1 ? "it" : "them"} again on top of your change, and you approve ${count === 1 ? "it" : "them"} again.`
-  );
+  return count === 1
+    ? t`Changing this chunk, or rejecting it, undoes the approval of the approved chunk after it: LarkCode writes it again on top of your change, and you approve it again.`
+    : t`Changing this chunk, or rejecting it, undoes the approval of the ${count} approved chunks after it: LarkCode writes them again on top of your change, and you approve them again.`;
 }
 
 /** Asks before moving on from an approved chunk the user changed, which undoes the approvals kept after it. */
@@ -211,16 +222,15 @@ function ConfirmChange({
 }) {
   return (
     <div className="decision-confirm" role="alert">
-      <p>
-        You changed this chunk since you approved it. {invalidatesWarning(count)} Undo your change instead to keep them.
-      </p>
+      <p>{rich`You changed this chunk since you approved it. ${invalidatesWarning(count)} Undo your change instead to keep them.`}</p>
       <div className="decision-actions">
-        <button type="button" className="primary" disabled={disabled} onClick={onConfirm}>
-          Keep my change and redo later chunks
-        </button>
-        <button type="button" onClick={onCancel}>
-          Never mind
-        </button>
+        <button
+          type="button"
+          className="primary"
+          disabled={disabled}
+          onClick={onConfirm}
+        >{t`Keep my change and redo later chunks`}</button>
+        <button type="button" onClick={onCancel}>{t`Never mind`}</button>
       </div>
     </div>
   );
@@ -243,10 +253,10 @@ function ResumeMessageCard({
   const { state, controls } = useSessionContext();
   const isBusy = state.busy !== undefined;
   return (
-    <section className="decision-card" aria-label="Interrupted message">
+    <section className="decision-card" aria-label={t`Interrupted message`}>
       <div className="decision-text">
         <div className="decision-title">
-          <strong>Pick up where you left off</strong>
+          <strong>{t`Pick up where you left off`}</strong>
         </div>
         <p className="decision-quote">{text}</p>
         {attachments.length > 0 ? <SavedAttachments attachments={attachments} /> : null}
@@ -259,17 +269,13 @@ function ResumeMessageCard({
           className="primary"
           disabled={isBusy}
           onClick={() => void controls.chat(text, mode, { attachments: attachments.map(pendingFromSaved), code })}
-        >
-          Resume
-        </button>
+        >{t`Resume`}</button>
         <button
           type="button"
           className="ghost"
           disabled={isBusy}
-          onClick={() => void controls.run("Discarding the saved work", "session.discardResume", {})}
-        >
-          Discard
-        </button>
+          onClick={() => void controls.run(t`Discarding the saved work`, "session.discardResume", {})}
+        >{t`Discard`}</button>
       </div>
     </section>
   );
@@ -292,20 +298,16 @@ function RejectForm({
   };
   return (
     <form className="decision-reject" onSubmit={submit}>
-      <label htmlFor={id}>Why reject it? (optional)</label>
+      <label htmlFor={id}>{t`Why reject it? (optional)`}</label>
       <input
         id={id}
         value={reason}
-        placeholder="For example: too complex, wrong library"
+        placeholder={t`For example: too complex, wrong library`}
         onChange={(event) => setReason(event.target.value)}
       />
       <div className="decision-actions">
-        <button type="submit" className="primary" disabled={disabled}>
-          Reject chunk
-        </button>
-        <button type="button" onClick={onCancel}>
-          Never mind
-        </button>
+        <button type="submit" className="primary" disabled={disabled}>{t`Reject chunk`}</button>
+        <button type="button" onClick={onCancel}>{t`Never mind`}</button>
       </div>
     </form>
   );

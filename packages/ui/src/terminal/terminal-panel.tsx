@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import { TERMINAL_LIMIT } from "@larkcode/rpc";
 import type { TerminalSelection } from "@larkcode/schema";
 import {
@@ -52,13 +53,13 @@ export function shellName(shell: string): string {
 export function statusText(status: TerminalStatus): string {
   switch (status.kind) {
     case "starting":
-      return "Starting…";
+      return t`Starting…`;
     case "running":
       return shellName(status.shell);
     case "ended":
-      return status.exitCode === -1 ? "Ended" : `Exited (${status.exitCode})`;
+      return status.exitCode === -1 ? t`Ended` : t`Exited (${status.exitCode})`;
     case "failed":
-      return "Not running";
+      return t`Not running`;
   }
 }
 
@@ -228,13 +229,13 @@ export function TerminalPanel({ client, isOpen, onClose, scheme, newTabRequests,
   const tabId = (key: number) => `${idPrefix}-tab-${key}`;
   const screenId = (key: number) => `${idPrefix}-screen-${key}`;
   return (
-    <section className="terminal-panel" aria-label="Terminal" hidden={!isOpen} style={{ height }}>
+    <section className="terminal-panel" aria-label={t`Terminal`} hidden={!isOpen} style={{ height }}>
       {/* biome-ignore lint/a11y/useSemanticElements: a draggable splitter has no native element; it is a focusable separator. */}
       <div
         className="row-splitter"
         role="separator"
         aria-orientation="horizontal"
-        aria-label="Resize the terminal"
+        aria-label={t`Resize the terminal`}
         aria-valuenow={height}
         aria-valuemin={TERMINAL_MIN_HEIGHT}
         aria-valuemax={TERMINAL_MAX_HEIGHT}
@@ -246,7 +247,7 @@ export function TerminalPanel({ client, isOpen, onClose, scheme, newTabRequests,
         }}
       />
       <div className="terminal-toolbar">
-        <div className="terminal-tabs" role="tablist" aria-label="Terminals">
+        <div className="terminal-tabs" role="tablist" aria-label={t`Terminals`}>
           {(tabs ?? []).map((tab, index) => {
             const isActive = tab.key === activeKey;
             const status = statuses.get(tab.key) ?? { kind: "starting" };
@@ -267,7 +268,7 @@ export function TerminalPanel({ client, isOpen, onClose, scheme, newTabRequests,
                   }}
                   onClick={() => setActiveKey(tab.key)}
                   onKeyDown={(event) => onTabKeyDown(event, index)}
-                  title={`Terminal ${number}`}
+                  title={t`Terminal ${number}`}
                 >
                   <TerminalIcon size={13} />
                   <span className="terminal-tab-number">{number}</span>
@@ -277,8 +278,8 @@ export function TerminalPanel({ client, isOpen, onClose, scheme, newTabRequests,
                   type="button"
                   className="ghost icon-button terminal-tab-close"
                   onClick={() => closeTab(tab.key)}
-                  title="Close this terminal and end its shell"
-                  aria-label={`Close terminal ${number}`}
+                  title={t`Close this terminal and end its shell`}
+                  aria-label={t`Close terminal ${number}`}
                 >
                   <Close size={12} />
                 </button>
@@ -292,10 +293,10 @@ export function TerminalPanel({ client, isOpen, onClose, scheme, newTabRequests,
               type="button"
               className="ghost terminal-ask"
               onClick={() => askAbout(activeKey, activeSelection)}
-              title="Ask LarkCode about the selected output (or right-click it)"
+              title={t`Ask LarkCode about the selected output (or right-click it)`}
             >
               <Question size={13} />
-              Ask LarkCode
+              {t`Ask LarkCode`}
             </button>
           ) : null}
           <button
@@ -305,10 +306,10 @@ export function TerminalPanel({ client, isOpen, onClose, scheme, newTabRequests,
             disabled={tabs === undefined || tabs.length >= TERMINAL_LIMIT}
             title={
               tabs !== undefined && tabs.length >= TERMINAL_LIMIT
-                ? `${TERMINAL_LIMIT} terminals are open, the most a window runs`
-                : "Open another terminal (Ctrl+Shift+`)"
+                ? t`${TERMINAL_LIMIT} terminals are open, the most a window runs`
+                : t`Open another terminal (Ctrl+Shift+\`)`
             }
-            aria-label="New terminal"
+            aria-label={t`New terminal`}
           >
             <Plus size={14} />
           </button>
@@ -317,8 +318,8 @@ export function TerminalPanel({ client, isOpen, onClose, scheme, newTabRequests,
             className="ghost icon-button"
             onClick={() => activeConnection?.restart()}
             disabled={activeStatus.kind === "starting" || !isActiveConnected}
-            title="Start a new shell in this tab"
-            aria-label="Restart the terminal"
+            title={t`Start a new shell in this tab`}
+            aria-label={t`Restart the terminal`}
           >
             <Restart size={14} />
           </button>
@@ -327,8 +328,8 @@ export function TerminalPanel({ client, isOpen, onClose, scheme, newTabRequests,
             className="ghost icon-button"
             onClick={() => activeConnection?.kill()}
             disabled={activeStatus.kind !== "running"}
-            title="End this tab's shell and what it runs"
-            aria-label="Kill the terminal"
+            title={t`End this tab's shell and what it runs`}
+            aria-label={t`Kill the terminal`}
           >
             <Trash size={14} />
           </button>
@@ -336,8 +337,8 @@ export function TerminalPanel({ client, isOpen, onClose, scheme, newTabRequests,
             type="button"
             className="ghost icon-button"
             onClick={onClose}
-            title="Hide the terminal (Ctrl+`)"
-            aria-label="Hide the terminal"
+            title={t`Hide the terminal (Ctrl+\`)`}
+            aria-label={t`Hide the terminal`}
           >
             <Close size={14} />
           </button>

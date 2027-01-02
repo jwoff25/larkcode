@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { t } from "@larkcode/i18n";
 import type { MessageImage } from "@larkcode/providers";
 import { type DesignReference, MAX_DESIGN_REFERENCES } from "@larkcode/schema";
 import { narrate } from "./activity.js";
@@ -75,12 +76,12 @@ export async function collectDesignReferences(input: CollectReferencesInput): Pr
         linked.push({ reference, screenshot: capture.screenshot });
       } catch (err) {
         if (signal?.aborted) throw err;
-        narrate(`I couldn't open ${url} to take its design (${errorMessage(err)}), so the HLD doesn't use it.`);
+        narrate(t`I couldn't open ${url} to take its design (${errorMessage(err)}), so the HLD doesn't use it.`);
       }
     }
   } else if (links.length > 0) {
     narrate(
-      "Linked pages are only screenshotted as design references in the desktop app; attach a screenshot instead.",
+      t`Linked pages are only screenshotted as design references in the desktop app; attach a screenshot instead.`,
     );
   }
   const added = [...attached, ...linked.map((l) => l.reference)];

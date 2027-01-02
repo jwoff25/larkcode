@@ -12,6 +12,7 @@ import {
   planSession,
   writeSpec,
 } from "@larkcode/core";
+import { t } from "@larkcode/i18n";
 import {
   type AnswerKey,
   assertNever,
@@ -39,10 +40,10 @@ export async function specCommand(args: string[], io: Io): Promise<number> {
   });
   const request = positionals.join(" ").trim();
   if (values.feedback !== undefined && request !== "") {
-    throw new LarkCodeError("spec takes either a request or --feedback, not both");
+    throw new LarkCodeError(t`spec takes either a request or --feedback, not both`);
   }
   if (values.feedback === undefined && request === "") {
-    throw new LarkCodeError('spec needs a request, for example: larkcode spec "a CLI that counts words in a file"');
+    throw new LarkCodeError(t`spec needs a request, for example: larkcode spec "a CLI that counts words in a file"`);
   }
   const root = io.cwd;
   const store = await openStore(root, io);
@@ -58,11 +59,11 @@ export async function specCommand(args: string[], io: Io): Promise<number> {
     ask: ask && ((question, suggestions) => ask(formatSpecQuestion(question, suggestions))),
     signal: io.signal,
     onStart: () =>
-      io.out(source.kind === "request" ? "Asking the planner about your request..." : "Revising the HLD..."),
+      io.out(source.kind === "request" ? t`Asking the planner about your request...` : t`Revising the HLD...`),
   });
-  io.out(`Wrote the High Level Design (${stateFile(store, HARNESS_FILES.spec, io)}): ${result.draft.title}`);
-  io.out(`Proposed checks: ${formatChecks(result.draft.checks)}`);
-  io.out(`Next: ${nextStepHint("SPEC_REVIEW")}`);
+  io.out(t`Wrote the High Level Design (${stateFile(store, HARNESS_FILES.spec, io)}): ${result.draft.title}`);
+  io.out(t`Proposed checks: ${formatChecks(result.draft.checks)}`);
+  io.out(t`Next: ${nextStepHint("SPEC_REVIEW")}`);
   return 0;
 }
 
@@ -77,54 +78,54 @@ export async function approveCommand(args: string[], io: Io): Promise<number> {
   });
   switch (result.approved) {
     case "spec":
-      io.out(`Approved the HLD. Checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`);
+      io.out(t`Approved the HLD. Checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`);
       io.out(
         (await store.readConfig()).chunking !== "answer-key"
           ? hasAnyCheck(result.checks)
-            ? `"larkcode lld" will write the Low Level Design and the chunks. Each chunk must pass these commands, run in a temporary copy of the project, before you see it: ${formatChecks(result.checks ?? {})}`
-            : '"larkcode lld" will write the Low Level Design and the chunks. No check commands are set, so chunks will not be built or tested.'
+            ? t`"larkcode lld" will write the Low Level Design and the chunks. Each chunk must pass these commands, run in a temporary copy of the project, before you see it: ${formatChecks(result.checks ?? {})}`
+            : t`"larkcode lld" will write the Low Level Design and the chunks. No check commands are set, so chunks will not be built or tested.`
           : hasAnyCheck(result.checks)
-            ? `"larkcode lld" will write a hidden answer key and run these commands on it in a temporary copy of the project: ${formatChecks(result.checks ?? {})}`
-            : '"larkcode lld" will write a hidden answer key. No check commands are set, so nothing will be built or tested.',
+            ? t`"larkcode lld" will write a hidden answer key and run these commands on it in a temporary copy of the project: ${formatChecks(result.checks ?? {})}`
+            : t`"larkcode lld" will write a hidden answer key. No check commands are set, so nothing will be built or tested.`,
       );
-      io.out(`Next: ${nextStepHint("ANSWER_KEY")}`);
+      io.out(t`Next: ${nextStepHint("ANSWER_KEY")}`);
       return 0;
     case "plan":
-      io.out(`Approved the LLD (${result.chunkCount} chunks).`);
+      io.out(t`Approved the LLD (${result.chunkCount} chunks).`);
       return await continueAfterApproval(root, io);
     case "review-pending":
       printReview(result.review, await store.readPlan(), io);
-      io.out(`Next: ${nextStepHint("RECONCILE")}`);
+      io.out(t`Next: ${nextStepHint("RECONCILE")}`);
       return 0;
     case "chunk": {
       const plan = await store.readPlan();
       if (result.review) printReview(result.review, plan, io, { approved: true });
       if (result.wasApproved)
-        io.out(`Moving on from "${chunkName(plan, result.chunkId)}", which you'd already approved.`);
+        io.out(t`Moving on from "${chunkName(plan, result.chunkId)}", which you'd already approved.`);
       else
         io.out(
-          `Approved "${chunkName(plan, result.chunkId)}". Checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`,
+          t`Approved "${chunkName(plan, result.chunkId)}". Checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`,
         );
       if (result.commit.outcome === "committed") {
         io.out(
-          `Committed it to your branch as ${result.commit.sha.slice(0, 7)}. Undo it any time with "larkcode revert".`,
+          t`Committed it to your branch as ${result.commit.sha.slice(0, 7)}. Undo it any time with "larkcode revert".`,
         );
       }
       if (result.commitWarning) io.out(result.commitWarning);
-      if (result.hasEdits) io.out("Your own changes are kept in the checkpoint, and later chunks build on them.");
+      if (result.hasEdits) io.out(t`Your own changes are kept in the checkpoint, and later chunks build on them.`);
       for (const chunk of skippedLater(result.review))
-        io.out(`"${chunkName(plan, chunk)}" will be skipped: you've already written it.`);
+        io.out(t`"${chunkName(plan, chunk)}" will be skipped: you've already written it.`);
       if (result.replanning) return await continueAfterDirectionChange(root, io);
       if (result.nextChunk) return await continueAfterApproval(root, io);
-      io.out("That was the last chunk: the whole plan is built.");
-      io.out(`Next: ${nextStepHint("DONE")}`);
+      io.out(t`That was the last chunk: the whole plan is built.`);
+      io.out(t`Next: ${nextStepHint("DONE")}`);
       return 0;
     }
     case "replan":
-      io.out("Updated the LLD.");
+      io.out(t`Updated the LLD.`);
       if (result.nextChunk) return await continueAfterApproval(root, io);
-      io.out("The re-plan left no chunks to do: the whole plan is built.");
-      io.out(`Next: ${nextStepHint("DONE")}`);
+      io.out(t`The re-plan left no chunks to do: the whole plan is built.`);
+      io.out(t`Next: ${nextStepHint("DONE")}`);
       return 0;
     default:
       return assertNever(result);
@@ -138,7 +139,7 @@ export async function planCommand(args: string[], io: Io): Promise<number> {
     allowPositionals: true,
     options: { feedback: { type: "string" } },
   });
-  if (positionals.length > 1) throw new LarkCodeError("lld takes at most one path");
+  if (positionals.length > 1) throw new LarkCodeError(t`lld takes at most one path`);
   const root = resolve(io.cwd, positionals[0] ?? ".");
   const store = await openStore(root, io);
   const cursor = await store.readCursor();
@@ -146,7 +147,7 @@ export async function planCommand(args: string[], io: Io): Promise<number> {
   if (isPlanned && values.feedback === undefined) {
     const [plan, answerKey] = await Promise.all([store.readPlan(), store.readAnswerKey()]);
     printPlan(store, plan, answerKey, io);
-    io.out(`Next: ${nextStepHint(cursor.phase)}`);
+    io.out(t`Next: ${nextStepHint(cursor.phase)}`);
     return 0;
   }
 
@@ -159,7 +160,7 @@ export async function planCommand(args: string[], io: Io): Promise<number> {
     signal: io.signal,
   });
   printPlan(store, result.plan, result.answerKey, io);
-  io.out(`Next: ${nextStepHint("PLAN_REVIEW")}`);
+  io.out(t`Next: ${nextStepHint("PLAN_REVIEW")}`);
   return 0;
 }
 
@@ -183,20 +184,20 @@ export async function statusCommand(args: string[], io: Io): Promise<number> {
 /** Where the session is and what to do next, as `larkcode status` prints it. */
 export async function statusLines(store: HarnessStore): Promise<string[]> {
   const status = await sessionStatus(store);
-  const lines = [`Phase: ${status.phase}`];
+  const lines = [t`Phase: ${status.phase}`];
   if ((await store.readChat()).mode === "explain") {
-    lines.push('Chat mode: explain (read-only: nothing may change; "larkcode chat-mode code" leaves it)');
+    lines.push(t`Chat mode: explain (read-only: nothing may change; "larkcode chat-mode code" leaves it)`);
   }
   const { plan, chunk } = status;
   if (plan.total > 0) {
-    const current = chunk ? `, at "${chunk.title}"` : "";
-    const skippedText = plan.skipped > 0 ? `, ${plan.skipped} skipped (you wrote them)` : "";
-    lines.push(`Plan: ${plan.total} chunks, ${plan.approved} approved${skippedText}${current}`);
+    const current = chunk ? t`, at "${chunk.title}"` : "";
+    const skippedText = plan.skipped > 0 ? t`, ${plan.skipped} skipped (you wrote them)` : "";
+    lines.push(t`Plan: ${plan.total} chunks, ${plan.approved} approved${skippedText}${current}`);
   }
   if (chunk && CHUNK_EDIT_PHASES.includes(status.phase)) {
-    lines.push(`This chunk changes ${chunk.files.join(", ")} (line budget ${chunk.lineBudget}).`);
+    lines.push(t`This chunk changes ${chunk.files.join(", ")} (line budget ${chunk.lineBudget}).`);
   }
-  lines.push(`Next: ${status.next}`, `LarkCode's files for this project: ${store.dir}`);
+  lines.push(t`Next: ${status.next}`, t`LarkCode's files for this project: ${store.dir}`);
   return lines;
 }
 
@@ -233,7 +234,9 @@ function printProgress(event: PlanningEvent, io: Io): void {
   switch (event.type) {
     case "answer-key-writing":
       io.out(
-        event.round === 1 ? "Writing the answer key (hidden)..." : `Fixing the answer key (attempt ${event.round})...`,
+        event.round === 1
+          ? t`Writing the answer key (hidden)...`
+          : t`Fixing the answer key (attempt ${event.round})...`,
       );
       return;
     case "answer-key-failed":
@@ -242,25 +245,25 @@ function printProgress(event: PlanningEvent, io: Io): void {
     case "answer-key-passed": {
       const { files, checks } = event.answerKey;
       io.out(
-        `Answer key ready: ${files.length} file${files.length === 1 ? "" : "s"}, build ${checks.build}, tests ${checks.test}.`,
+        t`Answer key ready: ${files.length} file${files.length === 1 ? "" : "s"}, build ${checks.build}, tests ${checks.test}.`,
       );
       return;
     }
     case "plan-writing":
-      io.out(event.round === 1 ? "Planning the chunks..." : `Re-planning (attempt ${event.round})...`);
+      io.out(event.round === 1 ? t`Planning the chunks...` : t`Re-planning (attempt ${event.round})...`);
       return;
     case "plan-outlining":
-      io.out("Planning the chunks...");
+      io.out(t`Planning the chunks...`);
       return;
     case "plan-checking":
-      io.out(`  Building after "${event.title}"...`);
+      io.out(t`  Building after "${event.title}"...`);
       return;
     case "plan-failed":
       for (const issue of event.issues) io.out(`  ${firstLine(issue)}`);
       return;
     case "answer-key-unchecked":
     case "plan-unchecked":
-      io.out(`Warning: ${event.message}`);
+      io.out(t`Warning: ${event.message}`);
       return;
     case "plan-oversize":
       // The line budget is the chunker's guidance only; the user doesn't need to hear about it.
@@ -272,19 +275,19 @@ function printProgress(event: PlanningEvent, io: Io): void {
 
 function printPlan(store: HarnessStore, plan: Plan, answerKey: AnswerKey, io: Io): void {
   const total = plan.chunks.reduce((sum, chunk) => sum + chunk.estLines, 0);
-  const estimate = isJustInTime(answerKey) ? "about " : "";
+  const estimate = isJustInTime(answerKey) ? t`about ` : "";
   if (isJustInTime(answerKey)) {
-    io.out(`Low Level Design: ${stateFile(store, HARNESS_FILES.lld, io)} (file structure, diagrams, schemas)`);
+    io.out(t`Low Level Design: ${stateFile(store, HARNESS_FILES.lld, io)} (file structure, diagrams, schemas)`);
   }
-  io.out(`Plan: ${plan.chunks.length} chunks, ${estimate}${total} changed lines`);
+  io.out(t`Plan: ${plan.chunks.length} chunks, ${estimate}${total} changed lines`);
   for (const [i, chunk] of plan.chunks.entries()) {
-    const tag = `${chunk.boilerplate ? " [boilerplate]" : ""}${statusTag(chunk)}`;
-    io.out(`  ${i + 1}. ${chunk.title}${tag} (${chunk.estLines} lines: ${chunk.files.join(", ")})`);
+    const tag = `${chunk.boilerplate ? t` [boilerplate]` : ""}${statusTag(chunk)}`;
+    io.out(t`  ${i + 1}. ${chunk.title}${tag} (${chunk.estLines} lines: ${chunk.files.join(", ")})`);
     io.out(`       ${chunk.intent}`);
   }
   io.out(
     isJustInTime(answerKey)
-      ? "Each chunk is written when you reach it, and shown only once the project builds with it."
+      ? t`Each chunk is written when you reach it, and shown only once the project builds with it.`
       : buildSummary(plan, answerKey.stages),
   );
 }
@@ -293,11 +296,11 @@ function printPlan(store: HarnessStore, plan: Plan, answerKey: AnswerKey, io: Io
 function buildSummary(plan: Plan, stages: readonly Stage[]): string {
   const failed = stages.find((stage) => stage.build === "failed");
   if (failed !== undefined) {
-    return `The project builds up to "${chunkName(plan, failed.chunkId)}", which failed its build check; later chunks are unchecked.`;
+    return t`The project builds up to "${chunkName(plan, failed.chunkId)}", which failed its build check; later chunks are unchecked.`;
   }
   return stages[0]?.build === "passed"
-    ? "The project builds after every chunk, applied in order."
-    : "No build command is set, so the chunks weren't build-checked.";
+    ? t`The project builds after every chunk, applied in order.`
+    : t`No build command is set, so the chunks weren't build-checked.`;
 }
 
 /** Shows where delivery is; a pending chunk, the only status before delivery starts, gets no tag. */
@@ -317,7 +320,7 @@ function formatChecks(checks: CheckCommands): string {
     const command = checks[step];
     return command ? [`${step} \`${command.join(" ")}\``] : [];
   });
-  return parts.length > 0 ? parts.join(", ") : "none";
+  return parts.length > 0 ? parts.join(", ") : t`none`;
 }
 
 function hasAnyCheck(checks: CheckCommands | undefined): boolean {

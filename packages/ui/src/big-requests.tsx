@@ -1,21 +1,25 @@
+import { type Message, msg, t, textOf } from "@larkcode/i18n";
 import type { BigRequestView } from "@larkcode/rpc";
 import type { BigRequestPlace } from "@larkcode/schema";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { InlineMarkdown, Markdown } from "./chat/markdown.js";
 import { Question } from "./icons.js";
+import { rich } from "./rich.js";
 import { useHarness, useSessionContext } from "./session-context.js";
 import { useWorkspaceNav } from "./workspace-nav.js";
 
-const PLACES: readonly { place: BigRequestPlace; label: string; hint: string }[] = [
+const PLACES: readonly { place: BigRequestPlace; label: Message; hint: Message }[] = [
   {
     place: "this-plan",
-    label: "Add to the current plan",
-    hint: "I draft what changes, you review only that, and new chunks join the plan. Approved chunks stay approved.",
+    label: msg("Add to the current plan"),
+    hint: msg(
+      "I draft what changes, you review only that, and new chunks join the plan. Approved chunks stay approved.",
+    ),
   },
   {
     place: "next-plan",
-    label: "Queue as the next plan",
-    hint: "It is saved under Up next, and gets its own design once this plan is done.",
+    label: msg("Queue as the next plan"),
+    hint: msg("It is saved under Up next, and gets its own design once this plan is done."),
   },
 ];
 
@@ -77,12 +81,13 @@ function PlaceCard({ request }: { request: BigRequestView }) {
     (a, b) => Number(b.place === request.suggested) - Number(a.place === request.suggested),
   );
   return (
-    <Card label="Add this to the current plan, or make it the next one?" title={request.title}>
+    <Card label={t`Add this to the current plan, or make it the next one?`} title={request.title}>
       <p>
-        <strong>
-          <InlineMarkdown text={request.title} />
-        </strong>{" "}
-        is saved, so you don't have to ask again.
+        {rich`${(
+          <strong>
+            <InlineMarkdown text={request.title} />
+          </strong>
+        )} is saved, so you don't have to ask again.`}
       </p>
       <ol className="question-options">
         {places.map(({ place, label, hint }, i) => (
@@ -97,9 +102,9 @@ function PlaceCard({ request }: { request: BigRequestView }) {
                 {i + 1}
               </span>
               <span>
-                {label}
-                {place === request.suggested ? " (suggested)" : ""}
-                <span className="big-request-hint">{hint}</span>
+                {textOf(label)}
+                {place === request.suggested ? ` ${t`(suggested)`}` : ""}
+                <span className="big-request-hint">{textOf(hint)}</span>
               </span>
             </button>
           </li>
@@ -116,12 +121,15 @@ function AdditionCard({ request }: { request: BigRequestView }) {
   const isReadOnly = harness.chatMode === "explain";
   const hasFailed = request.state === "failed";
   return (
-    <Card label={hasFailed ? "Couldn't draft what changes" : "Review what is added to the plan"} title={request.title}>
+    <Card
+      label={hasFailed ? t`Couldn't draft what changes` : t`Review what is added to the plan`}
+      title={request.title}
+    >
       <p>
         <strong>
           <InlineMarkdown text={request.title} />
         </strong>
-        {hasFailed ? `: ${request.problem ?? "drafting failed."}` : ` ${additionSize(request)}`}
+        {hasFailed ? `: ${request.problem ?? t`drafting failed.`}` : ` ${additionSize(request)}`}
       </p>
       <div className="decision-actions big-request-actions">
         {hasFailed ? (
@@ -130,13 +138,9 @@ function AdditionCard({ request }: { request: BigRequestView }) {
             className="primary"
             disabled={isReadOnly}
             onClick={() => void controls.changeRequest(request.id, { type: "place", place: "this-plan" })}
-          >
-            Try again
-          </button>
+          >{t`Try again`}</button>
         ) : (
-          <button type="button" className="primary" onClick={() => show("plan")}>
-            Review it in the Plan tab
-          </button>
+          <button type="button" className="primary" onClick={() => show("plan")}>{t`Review it in the Plan tab`}</button>
         )}
       </div>
     </Card>
@@ -165,21 +169,20 @@ function StartNextCard({
     }
   };
   return (
-    <Card label="Start the next plan?" title={request.title}>
+    <Card label={t`Start the next plan?`} title={request.title}>
       <p>
-        <strong>
-          <InlineMarkdown text={request.title} />
-        </strong>{" "}
-        is up next.
+        {rich`${(
+          <strong>
+            <InlineMarkdown text={request.title} />
+          </strong>
+        )} is up next.`}{" "}
         {isDone
-          ? " Starting it replaces the finished plan. Until then you can go back to its chunks or ask for more."
+          ? t`Starting it replaces the finished plan. Until then you can go back to its chunks or ask for more.`
           : ""}
       </p>
       <div className="decision-actions big-request-actions">
         <StartButton request={request} className="primary" />
-        <button type="button" onClick={dismiss}>
-          Not yet
-        </button>
+        <button type="button" onClick={dismiss}>{t`Not yet`}</button>
       </div>
     </Card>
   );
@@ -193,10 +196,8 @@ function StartButton({ request, className }: { request: BigRequestView; classNam
       type="button"
       className={className}
       disabled={isBusy || harness.chatMode === "explain"}
-      onClick={() => void controls.run("Start next plan", "session.startNextPlan", { id: request.id })}
-    >
-      Start next plan
-    </button>
+      onClick={() => void controls.run(t`Start next plan`, "session.startNextPlan", { id: request.id })}
+    >{t`Start next plan`}</button>
   );
 }
 
@@ -205,8 +206,10 @@ function additionSize({ addition }: BigRequestView): string {
   if (!addition) return "";
   const count = addition.chunks.length;
   const lines = addition.chunks.reduce((sum, chunk) => sum + chunk.estLines, 0);
-  const where = addition.before === null ? "at the end" : `before “${addition.before}”`;
-  return `adds ${count} chunk${count === 1 ? "" : "s"} (about ${lines} lines) ${where}.`;
+  const where = addition.before === null ? t`at the end` : t`before “${addition.before}”`;
+  return count === 1
+    ? t`adds 1 chunk (about ${lines} lines) ${where}.`
+    : t`adds ${count} chunks (about ${lines} lines) ${where}.`;
 }
 
 /** The big requests that wait, in the Plan tab: what they change in this plan, to review, and the plans up next. */
@@ -221,13 +224,13 @@ export function BigRequestList() {
           <AdditionReview key={request.id} request={request} addition={request.addition} />
         ) : (
           <p key={request.id} className="muted big-request-note">
-            {JOINING_NOTES[request.state]} <InlineMarkdown text={request.title} />
+            {textOf(JOINING_NOTES[request.state])} <InlineMarkdown text={request.title} />
           </p>
         ),
       )}
       {upNext.length > 0 ? (
-        <section className="big-requests" aria-label="Up next">
-          <h3>Up next</h3>
+        <section className="big-requests" aria-label={t`Up next`}>
+          <h3>{t`Up next`}</h3>
           <ol>
             {upNext.map((request) => (
               <UpNext key={request.id} request={request} />
@@ -239,13 +242,13 @@ export function BigRequestList() {
   );
 }
 
-const JOINING_NOTES: Readonly<Record<BigRequestView["state"], string>> = {
-  undecided: "Say in the chat whether this joins the plan or comes next:",
-  drafting: "Drafting what this changes in the plan:",
-  failed: "Couldn't draft what this changes in the plan (see the chat):",
-  review: "",
-  approved: "Joining the plan after the step that is running:",
-  "next-plan": "",
+const JOINING_NOTES: Readonly<Record<BigRequestView["state"], Message>> = {
+  undecided: msg("Say in the chat whether this joins the plan or comes next:"),
+  drafting: msg("Drafting what this changes in the plan:"),
+  failed: msg("Couldn't draft what this changes in the plan (see the chat):"),
+  review: msg(""),
+  approved: msg("Joining the plan after the step that is running:"),
+  "next-plan": msg(""),
 };
 
 function AdditionReview({
@@ -260,33 +263,29 @@ function AdditionReview({
   const [isRevising, setRevising] = useState(false);
   const isReadOnly = harness.chatMode === "explain";
   return (
-    <section className="big-requests addition" aria-label={`Added to the plan: ${request.title}`}>
+    <section className="big-requests addition" aria-label={t`Added to the plan: ${request.title}`}>
       <h3>
-        To review: <InlineMarkdown text={request.title} />
+        {t`To review:`} <InlineMarkdown text={request.title} />
       </h3>
-      <p className="muted">
-        This {additionSize(request)} Everything else in the plan stays as it is, and approved chunks stay approved.
-      </p>
-      <h4>What changes in the HLD</h4>
+      <p className="muted">{rich`This ${additionSize(request)} Everything else in the plan stays as it is, and approved chunks stay approved.`}</p>
+      <h4>{t`What changes in the HLD`}</h4>
       <div className="markdown">
         <Markdown text={addition.hld} />
       </div>
       <details>
-        <summary>What changes in the LLD</summary>
+        <summary>{t`What changes in the LLD`}</summary>
         <div className="markdown">
           <Markdown text={addition.lld} />
         </div>
       </details>
-      <h4>New chunks</h4>
+      <h4>{t`New chunks`}</h4>
       <ol className="chunk-list">
         {addition.chunks.map((chunk) => (
           <li key={`${chunk.title}:${chunk.intent}`}>
             <strong>
               <InlineMarkdown text={chunk.title} />
             </strong>
-            <div className="muted">
-              {chunk.estLines} lines · {chunk.files.join(", ")}
-            </div>
+            <div className="muted">{rich`${chunk.estLines} lines · ${chunk.files.join(", ")}`}</div>
             <div>
               <InlineMarkdown text={chunk.intent} />
             </div>
@@ -305,19 +304,13 @@ function AdditionReview({
             className="primary"
             disabled={isReadOnly}
             onClick={() => void controls.changeRequest(request.id, { type: "approve" })}
-          >
-            Add to the plan
-          </button>
-          <button type="button" disabled={isReadOnly} onClick={() => setRevising(true)}>
-            Ask for changes
-          </button>
+          >{t`Add to the plan`}</button>
+          <button type="button" disabled={isReadOnly} onClick={() => setRevising(true)}>{t`Ask for changes`}</button>
           <button
             type="button"
             disabled={isReadOnly}
             onClick={() => void controls.changeRequest(request.id, { type: "place", place: "next-plan" })}
-          >
-            Queue as the next plan instead
-          </button>
+          >{t`Queue as the next plan instead`}</button>
           <RemoveButton request={request} />
         </div>
       )}
@@ -334,15 +327,11 @@ function ReviseForm({ onCancel, onRevise }: { onCancel: () => void; onRevise: (f
   };
   return (
     <form className="big-request-form" onSubmit={submit}>
-      <label htmlFor={id}>What should be different?</label>
+      <label htmlFor={id}>{t`What should be different?`}</label>
       <textarea id={id} rows={3} value={feedback} onChange={(event) => setFeedback(event.target.value)} />
       <div className="decision-actions">
-        <button type="submit" className="primary" disabled={feedback.trim() === ""}>
-          Draft it again
-        </button>
-        <button type="button" onClick={onCancel}>
-          Never mind
-        </button>
+        <button type="submit" className="primary" disabled={feedback.trim() === ""}>{t`Draft it again`}</button>
+        <button type="button" onClick={onCancel}>{t`Never mind`}</button>
       </div>
     </form>
   );
@@ -360,7 +349,7 @@ function RemoveButton({ request }: { request: BigRequestView }) {
       onBlur={() => setSure(false)}
       onClick={() => (isSure ? void controls.changeRequest(request.id, { type: "remove" }) : setSure(true))}
     >
-      {isSure ? "Remove for good?" : "Remove"}
+      {isSure ? t`Remove for good?` : t`Remove`}
     </button>
   );
 }
@@ -377,14 +366,18 @@ function UpNext({ request }: { request: BigRequestView }) {
       <p className="big-request-text">{request.request}</p>
       {request.attachments.length > 0 ? (
         <p className="muted">
-          With {request.attachments.length === 1 ? "the file" : "the files"} {request.attachments.join(", ")}
+          {request.attachments.length === 1
+            ? t`With the file ${request.attachments.join(", ")}`
+            : t`With the files ${request.attachments.join(", ")}`}
         </p>
       ) : null}
       <div className="decision-actions">
         {IDLE_PHASES.includes(harness.phase) ? <StartButton request={request} /> : null}
-        <button type="button" disabled={harness.chatMode === "explain"} onClick={() => setEditing(true)}>
-          Edit
-        </button>
+        <button
+          type="button"
+          disabled={harness.chatMode === "explain"}
+          onClick={() => setEditing(true)}
+        >{t`Edit`}</button>
         <RemoveButton request={request} />
       </div>
     </li>
@@ -405,17 +398,17 @@ function EditForm({ request, onClose }: { request: BigRequestView; onClose: () =
   return (
     <li>
       <form className="big-request-form" onSubmit={(event) => void submit(event)}>
-        <label htmlFor={`${id}-title`}>Title</label>
+        <label htmlFor={`${id}-title`}>{t`Title`}</label>
         <input id={`${id}-title`} value={title} maxLength={120} onChange={(event) => setTitle(event.target.value)} />
-        <label htmlFor={`${id}-text`}>What to build</label>
+        <label htmlFor={`${id}-text`}>{t`What to build`}</label>
         <textarea id={`${id}-text`} rows={6} value={text} onChange={(event) => setText(event.target.value)} />
         <div className="decision-actions">
-          <button type="submit" className="primary" disabled={title.trim() === "" || text.trim() === ""}>
-            Save
-          </button>
-          <button type="button" onClick={onClose}>
-            Cancel
-          </button>
+          <button
+            type="submit"
+            className="primary"
+            disabled={title.trim() === "" || text.trim() === ""}
+          >{t`Save`}</button>
+          <button type="button" onClick={onClose}>{t`Cancel`}</button>
         </div>
       </form>
     </li>

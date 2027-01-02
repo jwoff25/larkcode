@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import { type Budget, type ChunkId, ChunkIdSchema, type Plan, type PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import { type EntryPoint, renderEntryPoints } from "./entry-points.js";
@@ -320,9 +321,9 @@ export function budgetIssues(
 
 /** One line for the user: which chunks LarkCode kept even though they are over the line budget. */
 export function oversizeWarning(oversize: readonly Pick<OversizeChunk, "id" | "lines" | "limit">[]): string {
-  const list = oversize.map((o) => `${o.id} (${o.lines} lines, budget ${o.limit})`).join(", ");
+  const list = oversize.map((o) => t`${o.id} (${o.lines} lines, budget ${o.limit})`).join(", ");
   const one = oversize.length === 1;
-  return `${one ? "Chunk" : "Chunks"} ${list} ${one ? "is" : "are"} over the line budget, so ${one ? "it is" : "they are"} bigger than usual.`;
+  return t`${one ? t`Chunk` : t`Chunks`} ${list} ${one ? "is" : "are"} over the line budget, so ${one ? t`it is` : t`they are`} bigger than usual.`;
 }
 
 /** The chunk with `overBudget` set to `limit`, or without it when the chunk is within budget. */

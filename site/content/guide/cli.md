@@ -9,6 +9,7 @@
 | `larkcode chatgpt signin`        | Signs in to ChatGPT, to run models on your Plus or Pro plan (`signout`, `models`)                 |
 | `larkcode models [<provider>]`   | Shows each role's model, or puts every role on one provider's model; `--list` lists its models    |
 | `larkcode config`                | Shows every project setting; `config set <key> <value>` changes one                               |
+| `larkcode language`              | Shows or changes the language LarkCode's own text is in (`en`, `ja` or `auto`)                    |
 | `larkcode doctor`                | Checks the whole setup and says how to fix what's missing                                         |
 | `larkcode hld "<request>"`       | Writes the High Level Design (`--feedback "..."` revises it; or `spec`)                           |
 | `larkcode lld`                   | Writes the Low Level Design and its chunks (or `plan`)                                            |
@@ -53,6 +54,7 @@ larkcode config                                   # show every setting
 larkcode config set mode pro                      # also applies pro's depth, quiz and chunk size
 larkcode config set depth brief quiz.passThreshold 70%
 larkcode config set models.planner anthropic:claude-opus-5-5
+larkcode config set language ja                   # the models answer and write in Japanese
 larkcode config set models.all openai-compatible:qwen3 models.all.baseUrl http://localhost:1234/v1
 larkcode config set models.explainer.maxOutputTokens 16000
 larkcode config set models.planner.effort high    # low, medium, high or max

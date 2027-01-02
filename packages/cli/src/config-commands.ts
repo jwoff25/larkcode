@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { LarkCodeError, saveSettings } from "@larkcode/core";
+import { t } from "@larkcode/i18n";
 import { type ProjectSettings, ProjectSettingsSchema, projectSettings, RoleSchema } from "@larkcode/schema";
 import { openStore } from "./command-utils.js";
 import { applySetting, settingLines } from "./config-settings.js";
@@ -17,7 +18,7 @@ export async function configCommand(args: string[], io: Io): Promise<number> {
   switch (action) {
     case "set": {
       if (rest.length < 2)
-        throw new LarkCodeError('config set takes a key and a value, such as "config set depth brief"');
+        throw new LarkCodeError(t`config set takes a key and a value, such as "config set depth brief"`);
       // Pairs, then an optional path: an odd count means the last one is the path.
       const path = rest.length % 2 === 1 ? rest.pop() : undefined;
       const pairs = Array.from({ length: rest.length / 2 }, (_, i): [string, string] => [
@@ -29,11 +30,11 @@ export async function configCommand(args: string[], io: Io): Promise<number> {
     case "unset": {
       const [key, path, ...extra] = rest;
       if (key === undefined || extra.length > 0)
-        throw new LarkCodeError("config unset takes one key and at most one path");
+        throw new LarkCodeError(t`config unset takes one key and at most one path`);
       return await change(resolve(io.cwd, path ?? "."), [[key, undefined]], io);
     }
     default: {
-      if (rest.length > 0) throw new LarkCodeError(`Unknown config action: ${action}. Use set or unset.`);
+      if (rest.length > 0) throw new LarkCodeError(t`Unknown config action: ${action}. Use set or unset.`);
       return await show(resolve(io.cwd, action ?? "."), io);
     }
   }
@@ -44,7 +45,7 @@ async function show(root: string, io: Io): Promise<number> {
   const lines = settingLines(settings);
   const width = Math.max(...lines.map(([key]) => key.length));
   for (const [key, value] of lines) io.out(`${key.padEnd(width)}  ${value}`);
-  io.out('Change one with "larkcode config set <key> <value>", such as "larkcode config set depth brief".');
+  io.out(t`Change one with "larkcode config set <key> <value>", such as "larkcode config set depth brief".`);
   return 0;
 }
 
@@ -54,7 +55,7 @@ async function change(root: string, pairs: [string, string | undefined][], io: I
   for (const [key, value] of pairs) settings = applySetting(settings, key, value);
   assertSavable(settings);
   const { changes } = await saveSettings(root, settings);
-  if (changes.length === 0) io.out("Nothing changed.");
+  if (changes.length === 0) io.out(t`Nothing changed.`);
   for (const line of changes) io.out(line);
   return 0;
 }
@@ -70,12 +71,9 @@ function assertSavable(settings: ProjectSettings): void {
     const isMissingBaseUrl =
       section === "models" && field === "baseUrl" && role.success && settings.models[role.data]?.baseUrl === undefined;
     if (isMissingBaseUrl) {
-      return (
-        `${key}: an OpenAI-compatible model needs its server's base URL; set both in one command, such as ` +
-        `"larkcode config set models.${role.data} openai-compatible:qwen3 models.${role.data}.baseUrl http://localhost:1234/v1"`
-      );
+      return t`${key}: an OpenAI-compatible model needs its server's base URL; set both in one command, such as "larkcode config set models.${role.data} openai-compatible:qwen3 models.${role.data}.baseUrl http://localhost:1234/v1"`;
     }
     return `${key || "settings"}: ${issue.message}`;
   });
-  throw new LarkCodeError(`Not saved. ${problems.join("; ")}.`);
+  throw new LarkCodeError(t`Not saved. ${problems.join("; ")}.`);
 }

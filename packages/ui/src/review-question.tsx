@@ -1,3 +1,4 @@
+import { type Message, msg, t, textOf } from "@larkcode/i18n";
 import type { HarnessView } from "@larkcode/rpc";
 import type { EditCategory, ReviewItem } from "@larkcode/schema";
 import { EditCategorySchema } from "@larkcode/schema";
@@ -16,12 +17,12 @@ export interface ReviewQuestion {
 }
 
 /** How each kind of edit reads as an answer to "This edit is…". */
-export const ANSWER_LABELS: Readonly<Record<EditCategory, string>> = {
-  partial: "Unfinished work",
-  bug: "A bug",
-  style: "A style preference",
-  "early-work": "Work from a later chunk",
-  "direction-change": "A change of direction",
+export const ANSWER_LABELS: Readonly<Record<EditCategory, Message>> = {
+  partial: msg("Unfinished work"),
+  bug: msg("A bug"),
+  style: msg("A style preference"),
+  "early-work": msg("Work from a later chunk"),
+  "direction-change": msg("A change of direction"),
 };
 
 /** The questions in the review that still wait for the user, in item order. */
@@ -76,9 +77,9 @@ export function ReviewQuestionCard({ question, count, other, showsEdit }: Props)
   const isDisabled = isBusy || harness.chatMode === "explain";
   const hunks = harness.review?.hunks.filter((hunk) => item.hunks.includes(hunk.id)) ?? [];
   const answer = (category: EditCategory) =>
-    void controls.run("Recording your answer", "session.answerReviewItem", { item: number, category });
+    void controls.run(t`Recording your answer`, "session.answerReviewItem", { item: number, category });
   const isOtherActive = other ? other.isAnswering : isTyping;
-  const label = count > 1 ? `Question about your edits (item ${number})` : "Question about your edits";
+  const label = count > 1 ? t`Question about your edits (item ${number})` : t`Question about your edits`;
   return (
     <section className="chat-question review-question" aria-label={label}>
       <div className="chat-question-label">
@@ -100,12 +101,12 @@ export function ReviewQuestionCard({ question, count, other, showsEdit }: Props)
             aria-expanded={isEditShown}
             onClick={() => setEditShown(!isEditShown)}
           >
-            {isEditShown ? "Hide the edit" : `Show the edit (${[...new Set(hunks.map((h) => h.file))].join(", ")})`}
+            {isEditShown ? t`Hide the edit` : t`Show the edit (${[...new Set(hunks.map((h) => h.file))].join(", ")})`}
           </button>
           {isEditShown ? hunks.map((hunk) => <PatchView key={hunk.id} file={hunk.file} patch={hunk.patch} />) : null}
         </>
       )}
-      <div className="review-question-prompt">This edit is…</div>
+      <div className="review-question-prompt">{t`This edit is…`}</div>
       <ol className="question-options">
         {answerOptions(harness, item).map((category, i) => (
           <li key={category}>
@@ -113,9 +114,9 @@ export function ReviewQuestionCard({ question, count, other, showsEdit }: Props)
               <span className="question-option-key" aria-hidden="true">
                 {i + 1}
               </span>
-              <span>{ANSWER_LABELS[category]}</span>
+              <span>{textOf(ANSWER_LABELS[category])}</span>
               {item.guess?.category === category ? (
-                <span className="review-question-guess">LarkCode's guess</span>
+                <span className="review-question-guess">{t`LarkCode's guess`}</span>
               ) : null}
             </button>
           </li>
@@ -131,7 +132,7 @@ export function ReviewQuestionCard({ question, count, other, showsEdit }: Props)
             <span className="question-option-key" aria-hidden="true">
               <Pencil size={11} />
             </span>
-            <span>Other (say it in your own words)</span>
+            <span>{t`Other (say it in your own words)`}</span>
           </button>
         </li>
       </ol>
@@ -140,8 +141,8 @@ export function ReviewQuestionCard({ question, count, other, showsEdit }: Props)
       ) : (
         <p className="chat-hint">
           {other?.isAnswering
-            ? "Type what this edit is in the chat box below, and LarkCode reviews it again with your answer."
-            : "Pick one, or choose Other to say what you meant."}
+            ? t`Type what this edit is in the chat box below, and LarkCode reviews it again with your answer.`
+            : t`Pick one, or choose Other to say what you meant.`}
         </p>
       )}
     </section>
@@ -156,25 +157,21 @@ function OwnAnswerForm({ number, disabled, onCancel }: { number: number; disable
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (text.trim() === "") return;
-    void controls.run("Recording your answer", "session.answerReviewItem", { item: number, text: text.trim() });
+    void controls.run(t`Recording your answer`, "session.answerReviewItem", { item: number, text: text.trim() });
   };
   return (
     <form className="review-question-own" onSubmit={submit}>
-      <label htmlFor={id}>What is this edit?</label>
+      <label htmlFor={id}>{t`What is this edit?`}</label>
       <textarea
         id={id}
         rows={2}
         value={text}
-        placeholder="For example: I'm halfway through renaming these, finish the rest"
+        placeholder={t`For example: I'm halfway through renaming these, finish the rest`}
         onChange={(event) => setText(event.target.value)}
       />
       <div className="review-question-own-actions">
-        <button type="submit" className="primary" disabled={disabled || text.trim() === ""}>
-          Answer
-        </button>
-        <button type="button" className="ghost" onClick={onCancel}>
-          Cancel
-        </button>
+        <button type="submit" className="primary" disabled={disabled || text.trim() === ""}>{t`Answer`}</button>
+        <button type="button" className="ghost" onClick={onCancel}>{t`Cancel`}</button>
       </div>
     </form>
   );

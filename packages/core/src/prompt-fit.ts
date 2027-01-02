@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { msg, t, textOf } from "@larkcode/i18n";
 import {
   estimateMessageTokens,
   estimateSchemaTokens,
@@ -15,7 +16,7 @@ import { LarkCodeError } from "./errors.js";
 import type { RolePrompt } from "./role-call.js";
 
 /** The input fields that are summarized when a prompt doesn't fit, and what each is called. */
-const DESIGN_FIELDS = { spec: "High Level Design", lld: "Low Level Design" } as const;
+const DESIGN_FIELDS = { spec: msg("High Level Design"), lld: msg("Low Level Design") } as const;
 type DesignField = keyof typeof DESIGN_FIELDS;
 
 /** A design shorter than this is never summarized: it would save too little to be worth the detail lost. */
@@ -65,7 +66,7 @@ export async function fitInput<TInput>(
       fitted = { ...fitted, [field]: mocks === "" ? summary : `${summary}\n\nThe mocks, in full:\n\n${mocks}` };
     } catch (err) {
       if (signal?.aborted || !(err instanceof LarkCodeError)) throw err;
-      narrate(`I couldn't summarize the ${DESIGN_FIELDS[field]}, so I'm sending all of it. ${err.message}`);
+      narrate(t`I couldn't summarize the ${textOf(DESIGN_FIELDS[field])}, so I'm sending all of it. ${err.message}`);
     }
   }
   return fitDesignCodeInput(fitted, excess(prompt.render(fitted)));
@@ -84,8 +85,7 @@ function fitDesignCodeInput<TInput>(input: TInput, over: number): TInput {
   const fitted = fitDesignCode(designCode, estimateTokens(designCode) - over, neededMocks);
   if (fitted.dropped.length === 0) return input;
   narrate(
-    `To fit the model's context window, this request leaves out the mocks this chunk doesn't build ` +
-      `(${fitted.dropped.join(", ")}). The ones it builds are in it in full.`,
+    t`To fit the model's context window, this request leaves out the mocks this chunk doesn't build (${fitted.dropped.join(", ")}). The ones it builds are in it in full.`,
   );
   return { ...input, designCode: fitted.designCode };
 }
@@ -132,18 +132,17 @@ async function designSummary(request: {
   // A shorter one than asked for still fits.
   if (saved !== undefined && estimateTokens(saved) <= maxTokens + SUMMARY_NOTE_TOKENS) return saved;
   narrate(
-    `The ${name} is too long for ${modelName(provider.id)}'s context window with everything else in this request, so ` +
-      "I'm giving it a summary. The full design stays as it is.",
+    t`The ${textOf(name)} is too long for ${modelName(provider.id)}'s context window with everything else in this request, so I'm giving it a summary. The full design stays as it is.`,
   );
   const summary = await summarize({
     provider,
     role,
-    what: `the ${name} of a software project`,
+    what: `the ${name.message} of a software project`,
     text,
     maxTokens,
     signal,
   });
-  const noted = `(Summarized from the full ${name} to fit your context window.)\n\n${summary}`;
+  const noted = `(Summarized from the full ${name.message} to fit your context window.)\n\n${summary}`;
   savedSummaries.delete(key);
   savedSummaries.set(key, noted);
   const oldest = savedSummaries.keys().next().value;

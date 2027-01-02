@@ -1,5 +1,6 @@
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { t } from "@larkcode/i18n";
 import { hasErrorCode } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { atomicWrite } from "./store.js";
@@ -91,9 +92,9 @@ export async function ensureGitignore(root: string): Promise<GitignoreResult> {
 /** One line for the user about what `ensureGitignore` changed, or undefined when it changed nothing. */
 export function gitignoreMessage(result: GitignoreResult): string | undefined {
   const lines = result.added.join(", ");
-  if (result.status === "created") return `Created .gitignore ignoring ${lines}`;
-  if (result.status === "updated") return `Added ${lines} to .gitignore`;
-  if (result.status === "skipped") return ".gitignore is a link or not a file, so LarkCode left it alone";
+  if (result.status === "created") return t`Created .gitignore ignoring ${lines}`;
+  if (result.status === "updated") return t`Added ${lines} to .gitignore`;
+  if (result.status === "skipped") return t`.gitignore is a link or not a file, so LarkCode left it alone`;
   return undefined;
 }
 

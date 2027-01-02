@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Question } from "../icons.js";
 
@@ -81,7 +82,7 @@ export function TerminalMenu({ place, hasSelection, onAsk, onCopy, onClose }: Pr
       ref={root}
       className="popover terminal-menu"
       role="menu"
-      aria-label="Terminal"
+      aria-label={t`Terminal`}
       tabIndex={-1}
       style={{ left: shown.x, top: shown.y }}
       onKeyDown={onKeyDown}
@@ -89,12 +90,16 @@ export function TerminalMenu({ place, hasSelection, onAsk, onCopy, onClose }: Pr
     >
       <button type="button" role="menuitem" className="terminal-menu-item" disabled={!hasSelection} onClick={onAsk}>
         <Question size={13} />
-        Ask LarkCode about this
+        {t`Ask LarkCode about this`}
       </button>
-      <button type="button" role="menuitem" className="terminal-menu-item" disabled={!hasSelection} onClick={onCopy}>
-        Copy
-      </button>
-      {hasSelection ? null : <p className="terminal-menu-hint">Select some output first, then ask about it.</p>}
+      <button
+        type="button"
+        role="menuitem"
+        className="terminal-menu-item"
+        disabled={!hasSelection}
+        onClick={onCopy}
+      >{t`Copy`}</button>
+      {hasSelection ? null : <p className="terminal-menu-hint">{t`Select some output first, then ask about it.`}</p>}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { ModelProvider } from "@larkcode/providers";
 import { z } from "zod";
 import { trackActivity } from "./activity.js";
@@ -88,7 +89,7 @@ export async function reviewMocks(mocks: readonly ScreenMock[], context: MockRev
   const { renderPage, reviewer, direction, signal } = context;
   let captures: MockCapture[];
   try {
-    captures = await trackActivity("Opening the mocks in every view", () =>
+    captures = await trackActivity(t`Opening the mocks in every view`, () =>
       captureMocks(renderPage, mocks, { viewports: VIEWPORTS, signal }),
     );
   } catch (err) {
@@ -102,7 +103,7 @@ export async function reviewMocks(mocks: readonly ScreenMock[], context: MockRev
   );
   if (reviewer === undefined) return measured;
   try {
-    const { value: problems } = await trackActivity("Looking at the mocks in every view", () =>
+    const { value: problems } = await trackActivity(t`Looking at the mocks in every view`, () =>
       runRole(
         reviewer,
         mockReviewPrompt,

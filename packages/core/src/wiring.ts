@@ -1,4 +1,5 @@
 import { posix } from "node:path";
+import { t } from "@larkcode/i18n";
 import { fileKind } from "@larkcode/schema";
 import type { GitHelper } from "./git.js";
 
@@ -171,10 +172,7 @@ export function unwiredFileIssues(unwired: readonly string[]): string[] {
 /** What the user is told when LarkCode kept a chunk whose new code nothing uses yet. */
 export function unwiredWarning(unwired: readonly string[]): string {
   const it = unwired.length === 1 ? { subject: "it", object: "it" } : { subject: "they", object: "them" };
-  return (
-    `Nothing in the project uses ${unwired.join(", ")} yet, so ${it.subject} can't be tried by hand until a later ` +
-    `chunk wires ${it.object} in. LarkCode kept the chunk because it builds.`
-  );
+  return t`Nothing in the project uses ${unwired.join(", ")} yet, so ${it.subject} can't be tried by hand until a later chunk wires ${it.object} in. LarkCode kept the chunk because it builds.`;
 }
 
 function needsWiring(path: string, project: WiringProject): boolean {

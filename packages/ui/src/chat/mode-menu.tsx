@@ -1,24 +1,26 @@
+import { type Message, msg, t, textOf } from "@larkcode/i18n";
 import type { ChatMode } from "@larkcode/schema";
 import { useEffect, useId, useRef, useState } from "react";
 import { Book, Check, ChevronDown, Code, ListPlan } from "../icons.js";
 
 /** The chat modes, as the mode menu lists them. */
-export const CHAT_MODES: ReadonlyArray<{ mode: ChatMode; label: string; description: string }> = [
+export const CHAT_MODES: ReadonlyArray<{ mode: ChatMode; label: Message; description: Message }> = [
   {
     mode: "code",
-    label: "Code",
-    description: "Answers questions and does small changes in one chunk. Offers a full plan for bigger work.",
+    label: msg("Code"),
+    description: msg("Answers questions and does small changes in one chunk. Offers a full plan for bigger work."),
   },
   {
     mode: "plan",
-    label: "Plan",
-    description:
+    label: msg("Plan"),
+    description: msg(
       "Every change starts with a High Level Design (HLD) you review, then a Low Level Design (LLD) with the chunks.",
+    ),
   },
   {
     mode: "explain",
-    label: "Explain",
-    description: "Read-only. Explains the HLD, LLD and code, and keeps notes beside the code. Nothing changes.",
+    label: msg("Explain"),
+    description: msg("Read-only. Explains the HLD, LLD and code, and keeps notes beside the code. Nothing changes."),
   },
 ];
 
@@ -66,18 +68,18 @@ export function ModeMenu({
         aria-haspopup="menu"
         aria-expanded={isOpen}
         aria-controls={isOpen ? menuId : undefined}
-        title="Switch mode (Shift+Tab)"
+        title={t`Switch mode (Shift+Tab)`}
         onClick={() => setOpen(!isOpen)}
         onKeyDown={(event) => {
           if (event.key === "Escape") setOpen(false);
         }}
       >
         <ModeIcon mode={mode} size={13} />
-        <span>{current?.label}</span>
+        <span>{current ? textOf(current.label) : null}</span>
         <ChevronDown size={11} />
       </button>
       {isOpen ? (
-        <div className="mode-popover" role="menu" id={menuId} aria-label="Mode">
+        <div className="mode-popover" role="menu" id={menuId} aria-label={t`Mode`}>
           {CHAT_MODES.map((option) => (
             <button
               key={option.mode}
@@ -97,13 +99,13 @@ export function ModeMenu({
                 <ModeIcon mode={option.mode} size={14} />
               </span>
               <span className="mode-option-text">
-                <span className="mode-option-label">{option.label}</span>
-                <span className="mode-option-description">{option.description}</span>
+                <span className="mode-option-label">{textOf(option.label)}</span>
+                <span className="mode-option-description">{textOf(option.description)}</span>
               </span>
               <span className="mode-option-check">{option.mode === mode ? <Check size={13} /> : null}</span>
             </button>
           ))}
-          <div className="mode-popover-hint">Shift+Tab to switch</div>
+          <div className="mode-popover-hint">{t`Shift+Tab to switch`}</div>
         </div>
       ) : null}
     </div>

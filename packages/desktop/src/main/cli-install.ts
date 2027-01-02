@@ -1,6 +1,7 @@
 import { appendFile, chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { hasErrorCode } from "@larkcode/core";
+import { t } from "@larkcode/i18n";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -50,7 +51,7 @@ export function cliLauncher({ platform, execPath, cliScript }: AppPaths): { file
 export function appLocationProblem(platform: NodeJS.Platform, execPath: string): string | undefined {
   if (platform !== "darwin") return undefined;
   if (execPath.startsWith("/Volumes/") || execPath.includes("/AppTranslocation/")) {
-    return "Move LarkCode to your Applications folder and open it from there, then choose Install Command Line Tool… again.";
+    return t`Move LarkCode to your Applications folder and open it from there, then choose Install Command Line Tool… again.`;
   }
   return undefined;
 }

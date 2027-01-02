@@ -6,6 +6,7 @@ import {
   readTokenUsage,
   type UsageTotals,
 } from "@larkcode/core";
+import { t } from "@larkcode/i18n";
 import { openStore, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
 
@@ -18,10 +19,10 @@ export async function usageCommand(args: string[], io: Io): Promise<number> {
   await openStore(root, io);
   const usage = await readTokenUsage(root);
   if (usage.total.calls === 0) {
-    io.out("No model calls are logged for this project yet.");
+    io.out(t`No model calls are logged for this project yet.`);
     return 0;
   }
-  io.out(`Tokens used since ${(usage.since ?? "").slice(0, 16).replace("T", " ")}:`);
+  io.out(t`Tokens used since ${(usage.since ?? "").slice(0, 16).replace("T", " ")}:`);
   for (const role of usage.byRole) io.out(`  ${role.role.padEnd(11)} ${describeTotals(role)}`);
   io.out(`  ${"total".padEnd(11)} ${describeTotals(usage.total)}`);
   for (const line of describeContext(await readContextUsage(root, io.env))) io.out(line);
@@ -33,24 +34,22 @@ export function describeContext({ byRole, conversation }: ContextUsage): string[
   if (byRole.length === 0) return [];
   const { summarizedTurns, recentTurns } = conversation;
   return [
-    "Context window, latest request of each role:",
+    t`Context window, latest request of each role:`,
     ...byRole.map(
       (use) =>
-        `  ${use.role.padEnd(11)} ${use.isEstimate ? "about " : ""}${formatTokens(use.promptTokens)} of ` +
-        `${formatTokens(use.maxContext)} (${contextPercent(use)}%), ${use.model}`,
+        t`  ${use.role.padEnd(11)} ${use.isEstimate ? t`about ` : ""}${formatTokens(use.promptTokens)} of ${formatTokens(use.maxContext)} (${contextPercent(use)}%), ${use.model}`,
     ),
     ...(summarizedTurns === 0
       ? []
-      : [`Chat: the oldest ${summarizedTurns} of ${summarizedTurns + recentTurns} exchanges are sent as a summary.`]),
+      : [t`Chat: the oldest ${summarizedTurns} of ${summarizedTurns + recentTurns} exchanges are sent as a summary.`]),
   ];
 }
 
 /** One line of the table: calls, input (with the share the prompt cache served) and output. */
 export function describeTotals(totals: UsageTotals): string {
   const cached =
-    totals.cacheReadTokens === 0 ? "" : ` (${Math.round((totals.cacheReadTokens / totals.inputTokens) * 100)}% cached)`;
-  return (
-    `${totals.calls} call${totals.calls === 1 ? "" : "s"}, ${formatTokens(totals.inputTokens)} in${cached}, ` +
-    `${formatTokens(totals.outputTokens)} out`
-  );
+    totals.cacheReadTokens === 0
+      ? ""
+      : t` (${Math.round((totals.cacheReadTokens / totals.inputTokens) * 100)}% cached)`;
+  return t`${totals.calls} call${totals.calls === 1 ? "" : "s"}, ${formatTokens(totals.inputTokens)} in${cached}, ${formatTokens(totals.outputTokens)} out`;
 }

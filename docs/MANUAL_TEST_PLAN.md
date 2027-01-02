@@ -6025,3 +6025,53 @@ chunks. 4. "LLD changes ready in <project>". Clicking each one brings the projec
 LarkCode icon and brings the project's window to the front; no other app opens. 3. A message says notifications are off,
 once, with a button that opens LarkCode's page in System Settings. 4. The test shows when they are allowed. The settings
 open on LarkCode's page. 5. The same as 1 and 2.
+
+## Languages (LG)
+
+LG-3 to LG-5 need a real model; the automated tests can't tell whether a model follows the language it is given.
+
+### LG-1 LarkCode's own language
+
+1. On a computer set to English, open the app and a project. Open **Settings…** and set **LarkCode's menus and
+   messages** to 日本語.
+2. Look at the window, the app's menus, the right-click menu in the chat box, and a second window.
+3. Close Settings with Cancel. Quit the app and open it again.
+4. Choose **言語 / Language > Same as This Computer** in the app's menu (the File menu on Windows and Linux).
+
+**Expected:** 1. The window changes at once, with Settings still open. 2. All of it is in Japanese; project names, code
+and what the models wrote stay as they were. 3. Still Japanese. 4. English again, in every window.
+
+### LG-2 The computer's language, and the command line
+
+1. Delete `preferences.json` in the LarkCode folder, set the computer to Japanese, and open the app.
+2. In a terminal, run `LANG=ja_JP.UTF-8 larkcode --help`, then `larkcode language en` and `LANG=ja_JP.UTF-8 larkcode status`.
+3. Open the app again.
+
+**Expected:** 1. Japanese from the first thing drawn; no flash of English. 2. Help in Japanese, then status in English.
+3. English, as chosen in the terminal.
+
+### LG-3 The conversation language follows LarkCode's
+
+1. With LarkCode in Japanese and **Conversation in this project** on "Same as LarkCode", ask in English for a feature that
+   needs a plan. Answer its questions and read the HLD and the LLD.
+2. Go through a chunk with its quiz and manual tests, edit the chunk, approve it, and reject the next one with a reason.
+
+**Expected:** questions, replies, both designs (their headings, diagrams and mock captions too), chunk titles, notes,
+quiz, manual tests and the review of your edits are in natural Japanese. New code comments are in Japanese; names,
+files and commands are not translated. The chat names buttons and tabs as they are on screen (「承認」, 「計画」タブ).
+
+### LG-4 A project with a conversation language of its own
+
+1. With LarkCode in Japanese, set **Conversation in this project** to English and save. Ask for a small change.
+2. Set LarkCode to English and the project to 日本語, and ask for another. Open another project and ask something there.
+
+**Expected:** 1. Menus and messages in Japanese, replies and comments in English. 2. The other way round; the other
+project answers in English.
+
+### LG-5 Changing the language in the middle of a plan
+
+1. Approve an HLD written in English, set the conversation language to 日本語, and go on to the next chunks.
+2. Edit a chunk in a way that changes direction, approve it, and ask for a change to the HLD.
+
+**Expected:** new chunks are explained in Japanese and the English designs are still followed. The HLD has one decisions
+log, with the new entry in it. The mocks still show.

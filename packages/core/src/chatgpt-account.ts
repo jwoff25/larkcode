@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { msg, t, textOf } from "@larkcode/i18n";
 import { CHATGPT_API_URL, chatGptFetch, chatGptProblem } from "@larkcode/providers";
 import { z } from "zod";
 import {
@@ -19,7 +20,7 @@ import { userConfigDir } from "./user-config.js";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-const SIGN_IN_HOW = 'Choose API keys… in the desktop app, or run "larkcode chatgpt signin".';
+const SIGN_IN_HOW = msg('Choose API keys… in the desktop app, or run "larkcode chatgpt signin".');
 
 /** Renewed this long before it expires, so a long model call doesn't start on a token about to end. */
 const RENEW_BEFORE_MS = 5 * 60_000;
@@ -176,7 +177,7 @@ export class ChatGptAccount {
       }
     });
     if (account?.tokens) return account.tokens.accessToken;
-    throw new LarkCodeError(`${problem?.message ?? "You aren't signed in to ChatGPT."} ${SIGN_IN_HOW}`);
+    throw new LarkCodeError(`${problem?.message ?? t`You aren't signed in to ChatGPT.`} ${textOf(SIGN_IN_HOW)}`);
   }
 
   /** The models the plan can run, in OpenAI's order. @throws LarkCodeError when they can't be read. */
@@ -192,10 +193,10 @@ export class ChatGptAccount {
       reply = await response.json();
     } catch (err) {
       if (err instanceof LarkCodeError) throw err;
-      throw new LarkCodeError(`Couldn't list your ChatGPT plan's models: ${errorMessage(err)}`, { cause: err });
+      throw new LarkCodeError(t`Couldn't list your ChatGPT plan's models: ${errorMessage(err)}`, { cause: err });
     }
     const parsed = ModelsReplySchema.safeParse(reply);
-    if (!parsed.success) throw new LarkCodeError("ChatGPT's list of models wasn't what LarkCode expected.");
+    if (!parsed.success) throw new LarkCodeError(t`ChatGPT's list of models wasn't what LarkCode expected.`);
     return parsed.data.models
       .filter((model) => model.visibility === "list")
       .map((model) => ({
@@ -220,7 +221,7 @@ export class ChatGptAccount {
     const parsed = AccountFileSchema.safeParse(safeJson(text));
     // Never echo the contents: they are credentials.
     if (!parsed.success) {
-      throw new LarkCodeError(`${this.path} isn't a valid ChatGPT sign-in file. Delete it and sign in again.`);
+      throw new LarkCodeError(t`${this.path} isn't a valid ChatGPT sign-in file. Delete it and sign in again.`);
     }
     return parsed.data;
   }

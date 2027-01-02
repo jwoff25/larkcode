@@ -1,3 +1,4 @@
+import { formatLocale, type Message, msg, t, textOf } from "@larkcode/i18n";
 import type { LanguageModelMiddleware } from "ai";
 import { errorMessage } from "./errors.js";
 
@@ -35,36 +36,41 @@ const UNSUPPORTED_FIELDS = [
 const USAGE_LIMIT = "subscription_sharing_usage_limit_exceeded";
 
 /** OpenAI's error codes for ChatGPT plan requests, in plain language. */
-const PROBLEMS: Readonly<Record<string, string>> = {
-  [USAGE_LIMIT]:
-    "you have reached a usage limit of your ChatGPT plan, or the limit you set for LarkCode. See " +
-    `${CHATGPT_USAGE_URL}, or choose another model in Settings`,
-  subscription_sharing_user_not_eligible:
-    "your ChatGPT account can't use its plan in other apps. It needs a Plus or Pro plan, and a workspace may turn " +
-    "this off. Choose another provider in Settings",
-  subscription_sharing_unsupported_capability:
-    "your ChatGPT plan doesn't support this model or something the request uses. Choose another model in Settings " +
-    '("larkcode chatgpt models" lists yours)',
-  subscription_sharing_usage_unavailable: "ChatGPT couldn't check your plan's usage. Try again in a few minutes",
-  subscription_sharing_user_unavailable: "ChatGPT couldn't look up your account. Try again in a few minutes",
-  subscription_sharing_invalid_user:
+const PROBLEMS: Readonly<Record<string, Message>> = {
+  subscription_sharing_user_not_eligible: msg(
+    "your ChatGPT account can't use its plan in other apps. It needs a Plus or Pro plan, and a workspace may turn this off. Choose another provider in Settings",
+  ),
+  subscription_sharing_unsupported_capability: msg(
+    'your ChatGPT plan doesn\'t support this model or something the request uses. Choose another model in Settings ("larkcode chatgpt models" lists yours)',
+  ),
+  subscription_sharing_usage_unavailable: msg("ChatGPT couldn't check your plan's usage. Try again in a few minutes"),
+  subscription_sharing_user_unavailable: msg("ChatGPT couldn't look up your account. Try again in a few minutes"),
+  subscription_sharing_invalid_user: msg(
     "ChatGPT didn't accept this account. Try again, and sign in again if it keeps happening",
-  subscription_sharing_route_not_supported: "ChatGPT plans don't allow this kind of request",
-  chatpass_v2_scope_not_authorized:
+  ),
+  subscription_sharing_route_not_supported: msg("ChatGPT plans don't allow this kind of request"),
+  chatpass_v2_scope_not_authorized: msg(
     "LarkCode isn't allowed to use your ChatGPT plan. Sign in again and allow plan usage",
-  chatpass_v2_invalid_authorization_context:
+  ),
+  chatpass_v2_invalid_authorization_context: msg(
     "LarkCode isn't allowed to use your ChatGPT plan. Sign in again and allow plan usage",
+  ),
 };
 
 /** The message for the ChatGPT plan error code in `err` (an API error, its cause, or a stream's error event), if any. */
 export function chatGptProblem(err: unknown): string | undefined {
   if (err instanceof ChatGptPlanError) return err.message;
   const text = errorText(err);
-  const code = Object.keys(PROBLEMS).find((known) => text.includes(known));
-  if (code === USAGE_LIMIT) return `${PROBLEMS[code]}${limitDetails(text)}`;
-  if (code !== undefined) return PROBLEMS[code];
+  if (text.includes(USAGE_LIMIT)) {
+    return (
+      t`you have reached a usage limit of your ChatGPT plan, or the limit you set for LarkCode. See ${CHATGPT_USAGE_URL}, or choose another model in Settings` +
+      limitDetails(text)
+    );
+  }
+  const problem = Object.entries(PROBLEMS).find(([code]) => text.includes(code))?.[1];
+  if (problem !== undefined) return textOf(problem);
   if (statusOf(err) === 401) {
-    return 'ChatGPT refused the sign-in. Sign in again under API keys… or with "larkcode chatgpt signin"';
+    return t`ChatGPT refused the sign-in. Sign in again under API keys… or with "larkcode chatgpt signin"`;
   }
   // The API streams its errors as plain objects, whose own message String() would hide.
   if (err instanceof Error) return undefined;
@@ -82,13 +88,13 @@ function limitDetails(text: string): string {
     at !== undefined ? Number(at) * 1000 : inSeconds !== undefined ? Date.now() + Number(inSeconds) * 1000 : 0;
   const ends =
     end > Date.now()
-      ? `. It resets on ${new Date(end).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}`
+      ? t`. It resets on ${new Date(end).toLocaleString(formatLocale(), { dateStyle: "medium", timeStyle: "short" })}`
       : "";
   const said = /"message"\s*:\s*"((?:[^"\\]|\\.)+)"/.exec(text)?.[1];
   const says =
     said === undefined || !said.includes(" ")
       ? ""
-      : `. OpenAI says: "${said.replace(/\\(.)/g, "$1").replace(/\.$/, "")}"`;
+      : t`. OpenAI says: "${said.replace(/\\(.)/g, "$1").replace(/\.$/, "")}"`;
   return `${ends}${says}`;
 }
 

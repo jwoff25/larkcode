@@ -1,7 +1,9 @@
+import { t } from "@larkcode/i18n";
 import { type Chunk, type Cursor, isJustInTime, type PlanChunk, type Review } from "@larkcode/schema";
 import { narrate, trackActivity } from "./activity.js";
 import { type ChunkCommitResult, commitApprovedChunk } from "./chunk-commits.js";
 import { approvalRef, chunkCheckpointLabel, currentChunk, withStatus } from "./chunk-state.js";
+import { conversationLanguage } from "./document-language.js";
 import { errorMessage, LarkCodeError } from "./errors.js";
 import { saveFileSummaries } from "./file-summaries.js";
 import { type Checkpoint, GitHelper } from "./git.js";
@@ -70,15 +72,15 @@ export async function approveChunk(
   // A chunk approved before (the user went back to look at it) is compared with the project as they approved it.
   const approvedSha = planChunk.status === "approved" ? await git.resolveRef(approvalRef(planChunk.id)) : undefined;
   const checkpoint = await takeApprovalCheckpoint(store, git, planChunk.id, now);
-  const hasEdits = await trackActivity("Looking for your edits to the chunk", () =>
+  const hasEdits = await trackActivity(t`Looking for your edits to the chunk`, () =>
     hasUserEdits(git, approvedSha ?? chunk.appliedSha, checkpoint.sha),
   );
   if (!hasEdits && approvedSha !== undefined) {
-    narrate("You'd already approved this chunk and haven't changed it, so I'm moving on.");
+    narrate(t`You'd already approved this chunk and haven't changed it, so I'm moving on.`);
     return { outcome: "approved", ...(await moveOnFromApproved(store, cursor, { checkpoint, now })) };
   }
   if (!hasEdits) {
-    narrate("You didn't change the chunk's code, so I'm approving it as it is.");
+    narrate(t`You didn't change the chunk's code, so I'm approving it as it is.`);
     return {
       outcome: "approved",
       ...(await finishApproval(store, cursor, { checkpoint, now, review: undefined, chunk })),
@@ -134,23 +136,26 @@ export async function finishReview(
     const list = pending
       .map(
         ({ number, item }) =>
-          `  ${number}. ${item.summary} (${item.category === "ambiguous" ? "needs an answer" : "accept or reject"})`,
+          `  ${number}. ${item.summary} (${item.category === "ambiguous" ? t`needs an answer` : t`accept or reject`})`,
       )
       .join("\n");
     throw new LarkCodeError(
-      `The review of your edits to "${planChunk.title}" still needs you:\n${list}\n` +
-        'See it with "larkcode review", then answer with "larkcode review answer <n> <kind>" or decide with "larkcode review accept|reject <n>".',
+      t`The review of your edits to "${planChunk.title}" still needs you:\n${list}\nSee it with "larkcode review", then answer with "larkcode review answer <n> <kind>" or decide with "larkcode review accept|reject <n>".`,
     );
   }
   const conventions = review.items.flatMap((item) => (item.category === "style" ? [item.convention] : []));
   const specChanges = review.items.flatMap((item) => (item.category === "direction-change" ? [item.specChange] : []));
-  const [conventionsText, spec] = await Promise.all([
+  const [conventionsText, spec, config] = await Promise.all([
     store.readText(HARNESS_FILES.conventions),
     store.readText(HARNESS_FILES.spec),
+    store.readConfig(),
   ]);
   await Promise.all([
     store.writeText(HARNESS_FILES.conventions, withConventions(conventionsText, conventions)),
-    store.writeText(HARNESS_FILES.spec, withDecisions(spec, planChunk.title, specChanges)),
+    store.writeText(
+      HARNESS_FILES.spec,
+      withDecisions(spec, planChunk.title, specChanges, conversationLanguage(config)),
+    ),
     store.writePlan(withEarlyWork(plan, review.items)),
   ]);
   const checkpoint = await takeApprovalCheckpoint(store, git, planChunk.id, now);
@@ -187,8 +192,9 @@ async function finishApproval(
   const justInTime = isJustInTime(await store.readAnswerKey());
   const decisions = change.filter((c) => justInTime || c.trigger === "alternative").map((c) => c.reason);
   if (decisions.length > 0) {
-    const spec = await store.readText(HARNESS_FILES.spec);
-    await store.writeText(HARNESS_FILES.spec, withDecisions(spec, planChunk.title, decisions));
+    const [spec, config] = await Promise.all([store.readText(HARNESS_FILES.spec), store.readConfig()]);
+    const logged = withDecisions(spec, planChunk.title, decisions, conversationLanguage(config));
+    await store.writeText(HARNESS_FILES.spec, logged);
   }
   await store.writePlan(withStatus(plan, planChunk.id, "approved"));
   const next = plan.chunks[index + 1];
@@ -206,10 +212,10 @@ async function finishApproval(
     chunkId: replanning ? planChunk.id : (next?.id ?? null),
     approvedSha: checkpoint.sha,
   });
-  const commit = await trackActivity("Committing the chunk to your branch", () =>
+  const commit = await trackActivity(t`Committing the chunk to your branch`, () =>
     commitChunk(store, { cursor, checkpoint, planChunk }),
   );
-  const notesWarning = await trackActivity("Keeping the chunk's explanations as margin notes", () =>
+  const notesWarning = await trackActivity(t`Keeping the chunk's explanations as margin notes`, () =>
     keepChunkNotes(store, chunk, now),
   );
   return {
@@ -229,11 +235,7 @@ async function finishApproval(
 /** Tells the user that changing a chunk undid the approval of `count` later chunks. */
 function invalidatedNote(count: number): string {
   const them = count === 1 ? "it" : "them";
-  return (
-    `You changed this chunk, so ${count === 1 ? "the approved chunk" : `the ${count} approved chunks`} after it ` +
-    `${count === 1 ? "no longer stands" : "no longer stand"}: I'll write ${them} again on top of your change, and ` +
-    `you'll approve ${them} again.`
-  );
+  return t`You changed this chunk, so ${count === 1 ? t`the approved chunk` : t`the ${count} approved chunks`} after it ${count === 1 ? t`no longer stands` : t`no longer stand`}: I'll write ${them} again on top of your change, and you'll approve ${them} again.`;
 }
 
 /**
@@ -276,7 +278,7 @@ async function commitChunk(
   options: { cursor: Cursor; checkpoint: Checkpoint; planChunk: PlanChunk },
 ): Promise<{ result: ChunkCommitResult; warning?: string }> {
   const { cursor, checkpoint, planChunk } = options;
-  if (cursor.approvedSha === null) return { result: { outcome: "skipped", reason: "no checkpoint before the chunk" } };
+  if (cursor.approvedSha === null) return { result: { outcome: "skipped", reason: t`no checkpoint before the chunk` } };
   try {
     const result = await commitApprovedChunk(new GitHelper(store.projectRoot), {
       fromSha: cursor.approvedSha,
@@ -285,12 +287,12 @@ async function commitChunk(
       title: planChunk.title,
     });
     if (result.outcome !== "skipped") return { result };
-    return { result, warning: `Didn't commit "${planChunk.title}" to your branch: ${result.reason}.` };
+    return { result, warning: t`Didn't commit "${planChunk.title}" to your branch: ${result.reason}.` };
   } catch (err) {
     const reason = errorMessage(err);
     return {
       result: { outcome: "skipped", reason },
-      warning: `Couldn't commit "${planChunk.title}" to your branch: ${reason}`,
+      warning: t`Couldn't commit "${planChunk.title}" to your branch: ${reason}`,
     };
   }
 }
@@ -306,6 +308,6 @@ async function keepChunkNotes(store: HarnessStore, chunk: Chunk, now: () => Date
     await saveChunkNotes(store.projectRoot, git, chunk, { now });
     return undefined;
   } catch (err) {
-    return `Couldn't keep this chunk's explanations as margin notes: ${errorMessage(err)}`;
+    return t`Couldn't keep this chunk's explanations as margin notes: ${errorMessage(err)}`;
   }
 }

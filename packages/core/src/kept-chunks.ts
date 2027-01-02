@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import { type Chunk, type ChunkId, type Plan, type PlanChunk, PREFETCH_REF_PREFIX } from "@larkcode/schema";
 import { approvalRef, PROJECT_PATHSPEC } from "./chunk-state.js";
 import { LarkCodeError } from "./errors.js";
@@ -49,7 +50,7 @@ export async function chunkAsApproved(git: GitHelper, planChunk: PlanChunk, chun
   if (planChunk.status !== "approved") return chunk;
   const ref = approvalRef(chunk.id);
   const appliedSha = await git.resolveRef(ref);
-  if (appliedSha === undefined) throw new LarkCodeError(`The checkpoint ${ref} for chunk ${chunk.id} is missing.`);
+  if (appliedSha === undefined) throw new LarkCodeError(t`The checkpoint ${ref} for chunk ${chunk.id} is missing.`);
   // Only the chunk's own files: other files the user changed meanwhile are theirs, never taken out or put back.
   const chunkFiles = new Set(chunk.changes.map((change) => change.file));
   const files = (await git.changedFiles(chunk.baseSha, appliedSha, PROJECT_PATHSPEC)).filter((f) => chunkFiles.has(f));

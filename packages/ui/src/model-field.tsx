@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { ModelListView } from "@larkcode/rpc";
 import { type KeyboardEvent, type MouseEvent, useEffect, useId, useRef, useState } from "react";
 import { FieldError } from "./form-fields.js";
@@ -133,7 +134,7 @@ export function ModelField(props: Props) {
         <button
           type="button"
           tabIndex={-1}
-          aria-label={`Show models for ${label}`}
+          aria-label={t`Show models for ${label}`}
           disabled={disabled}
           onMouseDown={keepFocus}
           onClick={() => {
@@ -153,7 +154,7 @@ export function ModelField(props: Props) {
             role="listbox"
             id={listId}
             tabIndex={-1}
-            aria-label={`Models for ${label}`}
+            aria-label={t`Models for ${label}`}
             className="model-options"
             onMouseDown={keepFocus}
           >
@@ -181,30 +182,28 @@ export function ModelField(props: Props) {
       {error ? (
         <FieldError id={noteId}>{error}</FieldError>
       ) : isUnlisted && !isOpen ? (
-        <span id={noteId} className="muted field-note">
-          Not in the list of models. It's used as typed.
-        </span>
+        <span id={noteId} className="muted field-note">{t`Not in the list of models. It's used as typed.`}</span>
       ) : null}
     </div>
   );
 }
 
 function optionDetails({ id, name, contextWindow }: ModelOption): string {
-  const context = contextWindow === null ? "" : `${formatContextWindow(contextWindow)} context`;
+  const context = contextWindow === null ? "" : t`${formatContextWindow(contextWindow)} context`;
   return [name === id ? "" : name, context].filter(Boolean).join(" · ");
 }
 
 /** What the line under the list says: that it is loading, why it is empty, or where it came from. */
 function menuNote(menu: { current: Loaded | undefined; query: string; matches: number }): string {
   const { current, query, matches } = menu;
-  if (!current) return "Getting the models…";
-  if ("error" in current) return `Couldn't get the models. ${current.error}`;
+  if (!current) return t`Getting the models…`;
+  if ("error" in current) return t`Couldn't get the models. ${current.error}`;
   const { models, from, problem } = current.list;
-  if (models.length === 0) return `${problem ?? "The provider lists no models."} You can still type a name.`;
+  if (models.length === 0) return t`${problem ?? t`The provider lists no models.`} You can still type a name.`;
   const source =
     from === "account"
-      ? "From the provider."
-      : `From models.dev, so your account may not have them all. ${problem ?? ""}`.trim();
-  if (matches === 0) return `No model matches "${query}". It's used as typed. ${source}`;
+      ? t`From the provider.`
+      : t`From models.dev, so your account may not have them all. ${problem ?? ""}`.trim();
+  if (matches === 0) return t`No model matches "${query}". It's used as typed. ${source}`;
   return source;
 }

@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { hasErrorCode, isSecretEnvName, LarkCodeError } from "@larkcode/core";
+import { t } from "@larkcode/i18n";
 import { EnvVarNameSchema } from "@larkcode/schema";
 import { z } from "zod";
 
@@ -87,7 +88,7 @@ export class ApiKeyStore {
         env[name] = this.cipher.decrypt(Buffer.from(encrypted, "base64"));
       } catch {
         // Never include the error: it could carry key material.
-        this.onInvalid(`The saved ${name} can't be decrypted (was the keychain reset?). Save it again.`);
+        this.onInvalid(t`The saved ${name} can't be decrypted (was the keychain reset?). Save it again.`);
       }
     }
     return env;
@@ -100,12 +101,12 @@ export class ApiKeyStore {
   async save(name: string, value: string): Promise<void> {
     if (!this.cipher.isAvailable()) {
       throw new LarkCodeError(
-        "This system has no keychain LarkCode can encrypt keys with. Set the key in the environment instead.",
+        t`This system has no keychain LarkCode can encrypt keys with. Set the key in the environment instead.`,
       );
     }
     if (!isSecretEnvName(name)) {
       throw new LarkCodeError(
-        `${name} doesn't look like an API key variable. Use a name with KEY or TOKEN in it, such as MY_API_KEY.`,
+        t`${name} doesn't look like an API key variable. Use a name with KEY or TOKEN in it, such as MY_API_KEY.`,
       );
     }
     const encrypted = this.cipher.encrypt(value).toString("base64");
@@ -127,7 +128,7 @@ export class ApiKeyStore {
     }
     const parsed = ApiKeysFileSchema.safeParse(safeJson(text));
     if (parsed.success) return parsed.data;
-    this.onInvalid(`${this.file} is not a valid API keys file; ignoring it until a key is saved again.`);
+    this.onInvalid(t`${this.file} is not a valid API keys file; ignoring it until a key is saved again.`);
     return { version: 1, keys: {} };
   }
 

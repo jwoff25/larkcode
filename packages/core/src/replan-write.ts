@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { ModelProvider } from "@larkcode/providers";
 import type { Budget, ChunkId, PlanChunk, PlanDiffEntry, ReplanProposal, Stage } from "@larkcode/schema";
 import { type CheckWorktree, newTestFailure, smokeProblem, smokeSteps } from "./checks.js";
@@ -104,8 +105,7 @@ export async function writeReplan(context: WriteReplanContext): Promise<WrittenR
     problems = { previous: value, issues: [...issues, ...sizes.oversize.map((o) => o.message)] };
   }
   throw new LarkCodeError(
-    `No re-plan passed LarkCode's checks after ${MAX_REPLAN_ROUNDS} attempts:\n${failures.map((i) => `  - ${i}`).join("\n")}\n` +
-      'Run "larkcode replan" to try again, or "larkcode back" to reopen the chunk you approved.',
+    t`No re-plan passed LarkCode's checks after ${MAX_REPLAN_ROUNDS} attempts:\n${failures.map((i) => `  - ${i}`).join("\n")}\nRun "larkcode replan" to try again, or "larkcode back" to reopen the chunk you approved.`,
   );
 }
 
@@ -281,13 +281,13 @@ export async function outputFromProposal(
         contents: await Promise.all(
           chunk.files.map(async (path) => ({ path, content: await git.showFile(sha, path) })),
         ),
-        reason: entry?.reason ?? "Regenerated.",
+        reason: entry?.reason ?? t`Regenerated.`,
       };
     }),
   );
   const reused = new Set(chunks.flatMap((c) => (c.kind === "new" ? c.replaces : [])));
   const removed = proposal.affected
     .filter((id) => !reused.has(id))
-    .map((id) => ({ id, reason: proposal.diff.find((d) => d.chunkId === id)?.reason ?? "Removed." }));
+    .map((id) => ({ id, reason: proposal.diff.find((d) => d.chunkId === id)?.reason ?? t`Removed.` }));
   return { chunks, removed };
 }

@@ -1,4 +1,6 @@
 import { extname } from "node:path";
+import { msg } from "@larkcode/i18n";
+import { isHeading } from "./document-language.js";
 
 /**
  * The built-in design skills a task with a user interface always follows, whether or not the planner chose them:
@@ -10,7 +12,7 @@ export const UI_SKILLS = ["ui-design-fundamentals", "frontend-design"] as const;
 export const WEB_UI_SKILLS = ["web-interface-guidelines", "design-system-setup", "svg-illustration"] as const;
 
 /** The heading of the High Level Design's design direction in `spec.md` (see `renderSpec`). */
-export const DESIGN_DIRECTION_HEADING = "## Design direction";
+export const DESIGN_DIRECTION_HEADING = msg("## Design direction");
 
 /** What kind of user interface a task has, if any. */
 export type UiKind = "web" | "native" | "terminal" | undefined;
@@ -93,5 +95,5 @@ export function uiSkillsFor(kind: UiKind): string[] {
 
 /** Whether a `spec.md` has a design direction, which only a task with a UI gets. */
 export function specHasDesignDirection(spec: string): boolean {
-  return spec.split("\n").some((line) => line.trim() === DESIGN_DIRECTION_HEADING);
+  return spec.split("\n").some((line) => isHeading(line, DESIGN_DIRECTION_HEADING));
 }

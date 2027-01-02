@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
+import { t } from "@larkcode/i18n";
 import {
   ANSWER_KEY_REF,
   ANSWER_KEY_STAGE_REF_PREFIX,
@@ -85,16 +86,16 @@ export async function restartSession(
 ): Promise<RestartResult> {
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
-  await assertNotReadOnly(store, "start over");
+  await assertNotReadOnly(store, t`start over`);
   const now = options.now ?? (() => new Date());
   const start = await store.readCursor();
   if (isAlreadyAt(start.phase, target)) return { moved: false, phase: start.phase, undoneChunks: 0, saved: undefined };
-  if (start.phase === "INIT") throw new LarkCodeError('Set LarkCode up first with "larkcode init".');
+  if (start.phase === "INIT") throw new LarkCodeError(t`Set LarkCode up first with "larkcode init".`);
   if (target === "plan" && (BEFORE_SPEC_PHASES.includes(start.phase) || !(await hasPlan(store)))) {
-    throw new LarkCodeError("There is no plan to start over from yet. Approve the spec and write the plan first.");
+    throw new LarkCodeError(t`There is no plan to start over from yet. Approve the spec and write the plan first.`);
   }
   if (target === "spec" && start.phase === "SPEC") {
-    throw new LarkCodeError(`There is no spec to start over from yet. ${nextStepHint("SPEC")}`);
+    throw new LarkCodeError(t`There is no spec to start over from yet. ${nextStepHint("SPEC")}`);
   }
 
   const git = new GitHelper(root, { signal: options.signal });
@@ -154,17 +155,17 @@ export async function goToChunk(
 ): Promise<GoToChunkResult> {
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
-  await assertNotReadOnly(store, "go back to a chunk");
+  await assertNotReadOnly(store, t`go back to a chunk`);
   const now = options.now ?? (() => new Date());
   const [cursor, plan] = await Promise.all([store.readCursor(), store.readPlan()]);
   const target = plan.chunks.find((c) => c.id === chunkId);
   if (!target) {
     const known = plan.chunks.map((c) => c.id).join(", ") || "none";
-    throw new LarkCodeError(`There is no chunk ${chunkId} in the plan (its chunks: ${known}).`);
+    throw new LarkCodeError(t`There is no chunk ${chunkId} in the plan (its chunks: ${known}).`);
   }
   if (!DELIVERY_PHASES.includes(cursor.phase)) {
     throw new LarkCodeError(
-      `No chunk is being delivered yet, so there is nothing to go back to (the session is at ${cursor.phase}).`,
+      t`No chunk is being delivered yet, so there is nothing to go back to (the session is at ${cursor.phase}).`,
     );
   }
   const name = chunkName(plan, chunkId);
@@ -175,14 +176,14 @@ export async function goToChunk(
     cursor.phase === "DONE" ? plan.chunks.length : plan.chunks.findIndex((c) => c.id === cursor.chunkId);
   const targetIndex = plan.chunks.indexOf(target);
   if (targetIndex > currentIndex) {
-    throw new LarkCodeError(`${name} hasn't been delivered yet, so you can only go back to earlier chunks.`);
+    throw new LarkCodeError(t`${name} hasn't been delivered yet, so you can only go back to earlier chunks.`);
   }
   // At the current chunk itself, only leaving a review or a re-plan reopens it; otherwise it is already on show.
   if (targetIndex === currentIndex && !REOPENS_CURRENT.includes(cursor.phase)) {
     return { moved: false, phase: cursor.phase, undoneChunks: 0, saved: undefined, reopened: target };
   }
   if (target.status !== "approved" && target.status !== "presented") {
-    throw new LarkCodeError(`${name} was never shown (${target.status}), so there is nothing to reopen.`);
+    throw new LarkCodeError(t`${name} was never shown (${target.status}), so there is nothing to reopen.`);
   }
 
   const git = new GitHelper(root, { signal: options.signal });
@@ -197,7 +198,7 @@ export async function goToChunk(
     if (!result.reopened) break;
   }
   throw new LarkCodeError(
-    `Went back past ${name} without reopening it. The session is at the plan's review now; everything before is in ${saved.ref}.`,
+    t`Went back past ${name} without reopening it. The session is at the plan's review now; everything before is in ${saved.ref}.`,
   );
 }
 
@@ -233,7 +234,7 @@ async function backToPlan(root: string, store: HarnessStore, options: RestartOpt
     if (result.undone) undone++;
   }
   throw new LarkCodeError(
-    "Couldn't step back to the plan: the session kept moving. Try again, or go back step by step.",
+    t`Couldn't step back to the plan: the session kept moving. Try again, or go back step by step.`,
   );
 }
 

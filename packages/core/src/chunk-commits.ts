@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { t } from "@larkcode/i18n";
 import { ChunkIdSchema } from "@larkcode/schema";
 import { PROJECT_PATHSPEC } from "./chunk-state.js";
 import { isEnvFile } from "./env-files.js";
@@ -73,7 +74,7 @@ export async function commitApprovedChunk(
 ): Promise<ChunkCommitResult> {
   const { fromSha, toSha, chunkId, title } = options;
   const operation = await git.operationInProgress();
-  if (operation) return { outcome: "skipped", reason: `git is in the middle of ${operation}` };
+  if (operation) return { outcome: "skipped", reason: t`git is in the middle of ${operation}` };
   // Env files stay out: LarkCode only keeps them with their values hidden, and they hold the user's secrets.
   const files = (await git.changedFiles(fromSha, toSha, PROJECT_PATHSPEC)).filter((file) => !isEnvFile(file));
   if (files.length === 0) return { outcome: "unchanged" };
@@ -138,39 +139,37 @@ export async function revertChunkCommit(
 ): Promise<ChunkRevert> {
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
-  if (await store.exists()) await assertNotReadOnly(store, "revert a chunk");
+  if (await store.exists()) await assertNotReadOnly(store, t`revert a chunk`);
   const git = new GitHelper(root);
   const commit = findCommit(await listChunkCommits(root), options.commit);
   const operation = await git.operationInProgress();
-  if (operation) throw new LarkCodeError(`git is in the middle of ${operation}. Finish or abort it, then try again.`);
+  if (operation) throw new LarkCodeError(t`git is in the middle of ${operation}. Finish or abort it, then try again.`);
 
   const files = options.files ?? commit.files.map((file) => file.path);
   const unknown = files.filter((path) => !commit.files.some((file) => file.path === path));
   if (unknown.length > 0) {
     throw new LarkCodeError(
-      `"${commit.title}" didn't change ${unknown.join(", ")}, so there is nothing to revert there.`,
+      t`"${commit.title}" didn't change ${unknown.join(", ")}, so there is nothing to revert there.`,
     );
   }
   const dirty = await uncommittedFiles(git, files);
   if (dirty.length > 0) {
     throw new LarkCodeError(
-      `${dirty.join(", ")} ${dirty.length === 1 ? "has" : "have"} changes that aren't committed yet. ` +
-        "Approve or undo the chunk you're on (or commit or discard those changes) first, then revert.",
+      t`${dirty.join(", ")} ${dirty.length === 1 ? "has" : "have"} changes that aren't committed yet. Approve or undo the chunk you're on (or commit or discard those changes) first, then revert.`,
     );
   }
 
   const changes = await revertChanges(git, commit, files);
   if (changes.conflicts.length > 0) {
     throw new LarkCodeError(
-      `Later changes to ${changes.conflicts.join(", ")} overlap "${commit.title}", so LarkCode can't take it out ` +
-        "cleanly. Change those files by hand instead.",
+      t`Later changes to ${changes.conflicts.join(", ")} overlap "${commit.title}", so LarkCode can't take it out cleanly. Change those files by hand instead.`,
     );
   }
-  if (changes.paths.length === 0) throw new LarkCodeError(`"${commit.title}" is already reverted there.`);
+  if (changes.paths.length === 0) throw new LarkCodeError(t`"${commit.title}" is already reverted there.`);
 
   const message = revertMessage(commit, changes.paths.length === commit.files.length ? undefined : changes.paths);
   const sha = await git.commitOnHead({ changes: changes.paths.map((p) => p.change), message });
-  if (sha === undefined) throw new LarkCodeError(`"${commit.title}" is already reverted there.`);
+  if (sha === undefined) throw new LarkCodeError(t`"${commit.title}" is already reverted there.`);
   const restored = changes.paths.filter((p) => p.change.entry !== undefined).map((p) => p.path);
   const removed = changes.paths.filter((p) => p.change.entry === undefined).map((p) => p.path);
   await git.checkoutFromIndex(restored);
@@ -184,9 +183,9 @@ function findCommit(commits: readonly ChunkCommit[], ref: string): ChunkCommit {
   const matches = wanted.length >= 4 ? commits.filter((commit) => commit.sha.startsWith(wanted)) : [];
   const [match] = matches;
   if (match && matches.length === 1) return match;
-  if (matches.length > 1) throw new LarkCodeError(`${ref} matches more than one chunk commit. Use more of the sha.`);
+  if (matches.length > 1) throw new LarkCodeError(t`${ref} matches more than one chunk commit. Use more of the sha.`);
   throw new LarkCodeError(
-    `${ref} isn't one of LarkCode's chunk commits on this branch. See them with "larkcode history".`,
+    t`${ref} isn't one of LarkCode's chunk commits on this branch. See them with "larkcode history".`,
   );
 }
 

@@ -1,4 +1,5 @@
 import { type ChatGptAccount, LarkCodeError } from "@larkcode/core";
+import { t } from "@larkcode/i18n";
 import type { ChatGptStatusView, MethodHandlers } from "@larkcode/rpc";
 
 /** What the ChatGPT handlers need from the window. */
@@ -32,7 +33,7 @@ export function createChatGptHandlers(options: ChatGptHandlerOptions): {
     handlers: {
       "app.chatGptStatus": status,
       "app.signInToChatGpt": async ({ useNewAccount }) => {
-        if (signingIn) throw new LarkCodeError("A ChatGPT sign-in is already open in your browser.");
+        if (signingIn) throw new LarkCodeError(t`A ChatGPT sign-in is already open in your browser.`);
         const controller = new AbortController();
         signingIn = controller;
         try {

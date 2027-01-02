@@ -1,3 +1,4 @@
+import { type Message, textOf } from "@larkcode/i18n";
 import { type ReactNode, useId } from "react";
 
 /** A labelled text input, with its error (if any) below it and announced with it. */
@@ -39,7 +40,7 @@ type SelectFieldProps<T extends string> = {
   label: string;
   value: T;
   options: readonly T[];
-  labels: Readonly<Record<T, string>>;
+  labels: Readonly<Record<T, Message>>;
   onChange: (value: string) => void;
 };
 
@@ -51,7 +52,7 @@ export function SelectField<T extends string>({ label, value, options, labels, o
       <select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
         {options.map((option) => (
           <option key={option} value={option}>
-            {labels[option]}
+            {textOf(labels[option])}
           </option>
         ))}
       </select>

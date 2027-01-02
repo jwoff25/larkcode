@@ -3,6 +3,7 @@ import { estimateTokens, type ModelProvider, type TextRequest, type TextResponse
 import { type ActiveSkills, builtinSkillsOn, chatFileStandIn, type Role } from "@larkcode/schema";
 import { z } from "zod";
 import { listChatFiles } from "./chat-files.js";
+import { withConversationLanguage } from "./conversation-language.js";
 import { GitHelper } from "./git.js";
 import { type InstructionFile, type InstructionsOptions, loadInstructions } from "./instructions.js";
 import { type LanguageId, renderLanguageGuides, taskLanguages } from "./language-guides.js";
@@ -245,7 +246,8 @@ export function withProjectGuidance(
 }
 
 /**
- * `providerFor`, with each role in `GUIDED_ROLES` given the project's instructions and skills. The one wrapping both
+ * `providerFor`, with each role in `GUIDED_ROLES` given the project's instructions and skills, and every role told which
+ * language to write in (see `withConversationLanguage`). The one wrapping both
  * the CLI and the desktop app use.
  */
 export function guidedProviders(
@@ -264,5 +266,9 @@ export function guidedProviders(
       languages: guidance.hasGuides && languages !== undefined ? languages : guidance.languages,
     });
   };
-  return (role) => (GUIDED_ROLES.includes(role) ? withProjectGuidance(providerFor(role), load) : providerFor(role));
+  return (role) => {
+    // Innermost, so the language comes last in the prompt, after instructions and skills that are mostly in English.
+    const provider = withConversationLanguage(providerFor(role), role, projectRoot);
+    return GUIDED_ROLES.includes(role) ? withProjectGuidance(provider, load) : provider;
+  };
 }

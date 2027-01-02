@@ -20,6 +20,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@larkcode/i18n": "workspace:*",
     "@larkcode/schema": "workspace:*",
     "zod": "^4.6.7"
   }

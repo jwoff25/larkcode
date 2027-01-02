@@ -1,17 +1,15 @@
+import { t } from "@larkcode/i18n";
 import type { ChatGptStatusView } from "@larkcode/rpc";
 import type { ProjectSettings } from "@larkcode/schema";
 import { useEffect, useId, useState } from "react";
+import { rich } from "./rich.js";
 import { useSessionContext } from "./session-context.js";
 
 /** Where the user sees and limits what apps use of their ChatGPT plan. */
 export const MANAGE_USAGE_URL = "https://chatgpt.com/settings/usage";
 
 function ManageUsageLink() {
-  return (
-    <a href={MANAGE_USAGE_URL} target="_blank" rel="noreferrer">
-      Manage usage
-    </a>
-  );
+  return <a href={MANAGE_USAGE_URL} target="_blank" rel="noreferrer">{t`Manage usage`}</a>;
 }
 
 /**
@@ -53,8 +51,8 @@ export function ChatGptConnection({ onSigningIn }: { onSigningIn: (isSigningIn: 
     return attempt(async () => {
       setStatus(await controls.callHost("app.signInToChatGpt", { useNewAccount }));
       setNotice(
-        "You're using your ChatGPT plan. Models you run on it count toward its limits. To use it in a project, " +
-          "choose the ChatGPT plan provider in Settings.",
+        t`You're using your ChatGPT plan. Models you run on it count toward its limits. To use it in a project, ` +
+          t`choose the ChatGPT plan provider in Settings.`,
       );
     }).finally(() => onSigningIn(false));
   };
@@ -65,8 +63,8 @@ export function ChatGptConnection({ onSigningIn }: { onSigningIn: (isSigningIn: 
       setStatus(await controls.callHost("app.chatGptStatus", {}));
       if (!isConfirmed) {
         setNotice(
-          "Signed out here, but ChatGPT couldn't be told. To be sure, disconnect LarkCode in ChatGPT under Settings › " +
-            "Security and login.",
+          t`Signed out here, but ChatGPT couldn't be told. To be sure, disconnect LarkCode in ChatGPT under Settings › ` +
+            t`Security and login.`,
         );
       }
     });
@@ -74,36 +72,37 @@ export function ChatGptConnection({ onSigningIn }: { onSigningIn: (isSigningIn: 
 
   return (
     <section aria-labelledby={titleId} className="chatgpt-connection">
-      <h3 id={titleId}>ChatGPT plan</h3>
-      <p className="muted">
-        Run OpenAI's models on your ChatGPT Plus or Pro plan, the one Codex uses, instead of an API key.
-      </p>
+      <h3 id={titleId}>{t`ChatGPT plan`}</h3>
+      <p className="muted">{t`Run OpenAI's models on your ChatGPT Plus or Pro plan, the one Codex uses, instead of an API key.`}</p>
       {status?.isSignedIn ? (
         <p>
-          <strong>Signed in{status.email ? ` as ${status.email}` : ""}.</strong> <ManageUsageLink />
+          <strong>{rich`Signed in${status.email ? t` as ${status.email}` : ""}.`}</strong> <ManageUsageLink />
         </p>
       ) : null}
-      {busy === "signingIn" ? <p role="status">Finish signing in to ChatGPT in your browser…</p> : null}
+      {busy === "signingIn" ? <p role="status">{t`Finish signing in to ChatGPT in your browser…`}</p> : null}
       {notice ? <p role="status">{notice}</p> : null}
       {error ? <p role="alert">{error}</p> : null}
       <div className="key-actions">
         {busy === "signingIn" ? (
-          <button type="button" onClick={() => void controls.callHost("app.cancelChatGptSignIn", {})}>
-            Cancel sign-in
-          </button>
+          <button
+            type="button"
+            onClick={() => void controls.callHost("app.cancelChatGptSignIn", {})}
+          >{t`Cancel sign-in`}</button>
         ) : status?.isSignedIn ? (
-          <button type="button" disabled={busy !== undefined} onClick={() => void signOut()}>
-            Sign out
-          </button>
+          <button type="button" disabled={busy !== undefined} onClick={() => void signOut()}>{t`Sign out`}</button>
         ) : (
-          <button type="button" disabled={status === undefined} onClick={() => void signIn(false)}>
-            Continue with ChatGPT{status?.email ? ` as ${status.email}` : ""}
-          </button>
+          <button
+            type="button"
+            disabled={status === undefined}
+            onClick={() => void signIn(false)}
+          >{rich`Continue with ChatGPT${status?.email ? t` as ${status.email}` : ""}`}</button>
         )}
         {status?.email && busy === undefined ? (
-          <button type="button" className="link-button" onClick={() => void signIn(true)}>
-            Use a different account
-          </button>
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => void signIn(true)}
+          >{t`Use a different account`}</button>
         ) : null}
       </div>
     </section>
@@ -115,7 +114,7 @@ export function ChatGptPlanNote({ settings }: { settings: ProjectSettings }) {
   if (!Object.values(settings.models).some((model) => model?.provider === "chatgpt")) return null;
   return (
     <p className="chatgpt-plan-note muted">
-      Using ChatGPT plan · <ManageUsageLink />
+      {t`Using ChatGPT plan ·`} <ManageUsageLink />
     </p>
   );
 }

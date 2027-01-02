@@ -1,3 +1,4 @@
+import { t, textOf } from "@larkcode/i18n";
 import { useEffect, useRef } from "react";
 import type { SlashCommand } from "./slash-commands.js";
 
@@ -22,7 +23,7 @@ export function SlashMenu({ id, commands, activeIndex, onHover, onPick }: Props)
     active.current?.scrollIntoView?.({ block: "nearest" });
   }, [activeIndex]);
   return (
-    <div className="slash-menu" role="listbox" id={id} aria-label="Commands">
+    <div className="slash-menu" role="listbox" id={id} aria-label={t`Commands`}>
       {commands.map((command, i) => (
         // biome-ignore lint/a11y/useKeyWithClickEvents: the chat box keeps the focus and handles the keys.
         <div
@@ -40,9 +41,9 @@ export function SlashMenu({ id, commands, activeIndex, onHover, onPick }: Props)
         >
           <span className="slash-name">
             /{command.name}
-            {command.argument ? <span className="slash-argument"> [{command.argument}]</span> : null}
+            {command.argument ? <span className="slash-argument"> [{textOf(command.argument)}]</span> : null}
           </span>
-          <span className="slash-description">{command.description}</span>
+          <span className="slash-description">{textOf(command.description)}</span>
         </div>
       ))}
     </div>

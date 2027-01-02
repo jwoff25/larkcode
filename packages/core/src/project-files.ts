@@ -1,5 +1,6 @@
 import { lstat, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { t } from "@larkcode/i18n";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { WritablePathSchema } from "./file-content.js";
 import { assertNotReadOnly } from "./read-only.js";
@@ -12,7 +13,7 @@ import { atomicWrite, HarnessStore } from "./store.js";
  * @throws LarkCodeError when the path isn't safe to write; ReadOnlyModeError in explain mode.
  */
 async function writableTarget(root: string, path: string): Promise<string> {
-  await assertNotReadOnly(new HarnessStore(root), `write ${path}`);
+  await assertNotReadOnly(new HarnessStore(root), t`write ${path}`);
   return safeProjectPath(root, path);
 }
 
@@ -24,7 +25,7 @@ async function writableTarget(root: string, path: string): Promise<string> {
 export async function safeProjectPath(root: string, path: string): Promise<string> {
   const parsed = WritablePathSchema.safeParse(path);
   if (!parsed.success)
-    throw new LarkCodeError(`LarkCode won't write ${JSON.stringify(path)}: it isn't a project file.`);
+    throw new LarkCodeError(t`LarkCode won't write ${JSON.stringify(path)}: it isn't a project file.`);
   const parts = path.split("/");
   for (let depth = 1; depth <= parts.length; depth++) {
     const partial = join(root, ...parts.slice(0, depth));
@@ -36,7 +37,7 @@ export async function safeProjectPath(root: string, path: string): Promise<strin
       throw err;
     }
     if (isLink)
-      throw new LarkCodeError(`LarkCode won't write ${path}: ${parts.slice(0, depth).join("/")} is a symbolic link.`);
+      throw new LarkCodeError(t`LarkCode won't write ${path}: ${parts.slice(0, depth).join("/")} is a symbolic link.`);
   }
   return join(root, ...parts);
 }

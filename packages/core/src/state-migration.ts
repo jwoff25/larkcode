@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { cp, lstat, mkdir, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
+import { t } from "@larkcode/i18n";
 import { errorMessage, hasErrorCode, LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { projectsDir, realPathOfNearest } from "./state-dir.js";
@@ -30,14 +31,14 @@ export async function openProjectState(projectRoot: string): Promise<string[]> {
     const target = `${store.dir}-backup-${name.slice(LEGACY_BACKUP_PREFIX.length)}`;
     await copyVerified(join(root, name), target);
     await rm(join(root, name), { recursive: true, force: true, maxRetries: 5 });
-    notices.push(`Moved the backup ${name} out of the project, to ${target}.`);
+    notices.push(t`Moved the backup ${name} out of the project, to ${target}.`);
   }
   if (!(await store.exists())) {
     const from = await findMovedState(root);
     if (from === undefined) return notices;
     await rename(from.dir, store.dir);
     await store.writeProjectRecord();
-    notices.push(`This project used to be at ${from.root}, so LarkCode carried its session over.`);
+    notices.push(t`This project used to be at ${from.root}, so LarkCode carried its session over.`);
   } else if (!(await store.has(HARNESS_FILES.project))) {
     await store.writeProjectRecord();
   }
@@ -57,13 +58,12 @@ async function moveLegacyState(store: HarnessStore): Promise<string[]> {
     if (!(await store.exists())) {
       await copyVerified(legacy, store.dir);
       await store.writeProjectRecord();
-      notices.push(`Moved LarkCode's files for this project out of ${HARNESS_DIR}/ in the project, to ${store.dir}.`);
+      notices.push(t`Moved LarkCode's files for this project out of ${HARNESS_DIR}/ in the project, to ${store.dir}.`);
     } else if (!(await hasSameFiles(legacy, store.dir))) {
       const aside = `${store.dir}-old-${Date.now()}`;
       await copyVerified(legacy, aside);
       notices.push(
-        `This project already had its LarkCode files in ${store.dir}, so those are used. The ${HARNESS_DIR}/ folder ` +
-          `that was still in the project is now ${aside}.`,
+        t`This project already had its LarkCode files in ${store.dir}, so those are used. The ${HARNESS_DIR}/ folder that was still in the project is now ${aside}.`,
       );
     }
   } catch (err) {
@@ -85,7 +85,9 @@ async function copyVerified(from: string, to: string): Promise<void> {
   try {
     await cp(from, temporary, { recursive: true, dereference: true, preserveTimestamps: true });
     if (!(await hasSameFiles(from, temporary))) {
-      throw new LarkCodeError(`${from} changed while LarkCode was moving it to ${to}. Nothing was deleted; try again.`);
+      throw new LarkCodeError(
+        t`${from} changed while LarkCode was moving it to ${to}. Nothing was deleted; try again.`,
+      );
     }
     await rename(temporary, to);
   } finally {
@@ -163,7 +165,7 @@ async function legacyBackups(root: string): Promise<string[]> {
     return entries.filter((e) => e.isDirectory() && e.name.startsWith(LEGACY_BACKUP_PREFIX)).map((e) => e.name);
   } catch (err) {
     if (hasErrorCode(err, "ENOENT") || hasErrorCode(err, "ENOTDIR")) return [];
-    throw new LarkCodeError(`Couldn't read ${root}: ${errorMessage(err)}`, { cause: err });
+    throw new LarkCodeError(t`Couldn't read ${root}: ${errorMessage(err)}`, { cause: err });
   }
 }
 

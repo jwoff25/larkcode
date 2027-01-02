@@ -7,12 +7,14 @@ import {
   skipManualTests,
   startManualTests,
 } from "@larkcode/core";
-import { chunkName, type ManualTests, manualTestDataPath } from "@larkcode/schema";
+import { msg, t, textOf } from "@larkcode/i18n";
+import { chunkName, type ManualTests } from "@larkcode/schema";
 import { openStore, providersFor } from "./command-utils.js";
 import type { Io } from "./io.js";
 
-const USAGE =
-  'verify takes no arguments (get or show the manual tests), "check <n>..." or "uncheck <n>..." with test numbers, or "skip"';
+const USAGE = msg(
+  'verify takes no arguments (get or show the manual tests), "check <n>..." or "uncheck <n>..." with test numbers, or "skip"',
+);
 
 /**
  * `larkcode verify` gets the manual tests for the presented chunk (or shows them again) and, on a terminal, asks
@@ -27,7 +29,7 @@ export async function verifyCommand(args: string[], io: Io): Promise<number> {
     case undefined: {
       const { manualTests } = await startManualTests(root, {
         providerFor: await providersFor(store, io),
-        onProgress: () => io.out("Writing manual tests for the chunk..."),
+        onProgress: () => io.out(t`Writing manual tests for the chunk...`),
         signal: io.signal,
       });
       printManualTests(store, manualTests, chunkName(await store.readPlan(), manualTests.chunkId), io);
@@ -46,13 +48,13 @@ export async function verifyCommand(args: string[], io: Io): Promise<number> {
       return 0;
     }
     case "skip":
-      if (rest.length > 0) throw new LarkCodeError(USAGE);
+      if (rest.length > 0) throw new LarkCodeError(textOf(USAGE));
       await skipManualTests(root, { signal: io.signal });
-      io.out("Skipped the manual tests.");
-      io.out(`Next: ${nextStepHint("AWAIT_DECISION")}`);
+      io.out(t`Skipped the manual tests.`);
+      io.out(t`Next: ${nextStepHint("AWAIT_DECISION")}`);
       return 0;
     default:
-      throw new LarkCodeError(USAGE);
+      throw new LarkCodeError(textOf(USAGE));
   }
 }
 
@@ -65,7 +67,7 @@ async function askEach(
   const passed: number[] = [];
   for (const [i, test] of manualTests.tests.entries()) {
     if (test.checked) continue;
-    const answer = await ask(`Did test ${i + 1} (${test.title}) work? [y/N] `);
+    const answer = await ask(t`Did test ${i + 1} (${test.title}) work? [y/N] `);
     if (/^y(es)?$/i.test(answer.trim())) passed.push(i + 1);
   }
   return passed.length > 0 ? checkManualTests(root, { numbers: passed, checked: true }) : manualTests;
@@ -75,39 +77,38 @@ function printNextStep(manualTests: ManualTests, io: Io): void {
   if (manualTestsStatus(manualTests) === "done") {
     io.out(
       manualTests.tests.length === 0
-        ? 'Nothing to test by hand in this chunk. Next: run "larkcode approve".'
-        : 'Every manual test is checked off. Next: run "larkcode approve".',
+        ? t`Nothing to test by hand in this chunk. Next: run "larkcode approve".`
+        : t`Every manual test is checked off. Next: run "larkcode approve".`,
     );
     return;
   }
   const open = manualTests.tests.flatMap((test, i) => (test.checked ? [] : [i + 1]));
   io.out(
-    `Still to check off: ${open.join(", ")}. When a test works, run "larkcode verify check <n>...". If one fails, ` +
-      'fix the code yourself (LarkCode reviews your edits when you approve) or "larkcode reject --reason <what failed>".',
+    t`Still to check off: ${open.join(", ")}. When a test works, run "larkcode verify check <n>...". If one fails, fix the code yourself (LarkCode reviews your edits when you approve) or "larkcode reject --reason <what failed>".`,
   );
 }
 
 /** Prints the tests as a checklist. */
 function printManualTests(store: HarnessStore, manualTests: ManualTests, name: string, io: Io): void {
   io.out("");
-  io.out(`Manual tests for "${name}":`);
+  io.out(t`Manual tests for "${name}":`);
   if (manualTests.note) io.out(manualTests.note);
   const prerequisites = manualTests.prerequisites ?? [];
   const testData = manualTests.testData ?? [];
   if (prerequisites.length > 0 || testData.length > 0) {
     io.out("");
-    io.out("Prerequisites (do these once, before the tests):");
+    io.out(t`Prerequisites (do these once, before the tests):`);
     prerequisites.forEach((step, i) => {
       io.out(`  ${i + 1}. ${step}`);
     });
     if (testData.length > 0) {
-      io.out("  LarkCode made these files for the tests and deletes them when you're done with the tests:");
+      io.out(t`  LarkCode made these files for the tests and deletes them when you're done with the tests:`);
       for (const file of testData) io.out(`    ${store.manualTestDataFile(file.path)}`);
     }
   }
   if (manualTests.tests.length > 0) {
     io.out("");
-    io.out("Test cases:");
+    io.out(t`Test cases:`);
   }
   manualTests.tests.forEach((test, i) => {
     io.out("");
@@ -115,17 +116,17 @@ function printManualTests(store: HarnessStore, manualTests: ManualTests, name: s
     test.steps.forEach((step, j) => {
       io.out(`      ${j + 1}) ${step}`);
     });
-    io.out(`      Expect: ${test.expected}`);
+    io.out(t`      Expect: ${test.expected}`);
   });
 }
 
 function parseNumbers(args: readonly string[]): number[] {
-  if (args.length === 0) throw new LarkCodeError(USAGE);
+  if (args.length === 0) throw new LarkCodeError(textOf(USAGE));
   return args
     .flatMap((arg) => arg.split(","))
     .map((part) => {
       const trimmed = part.trim();
-      if (!/^\d+$/.test(trimmed)) throw new LarkCodeError(`"${part}" isn't a test number. ${USAGE}.`);
+      if (!/^\d+$/.test(trimmed)) throw new LarkCodeError(t`"${part}" isn't a test number. ${textOf(USAGE)}.`);
       return Number(trimmed);
     });
 }

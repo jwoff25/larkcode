@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import { z } from "zod";
 
 /** Most files one chat message can carry. */
@@ -102,22 +103,22 @@ export function maxAttachmentBytes(kind: "image" | "text"): number {
 
 /** "3.2 MB", "120 KB" or "512 bytes". */
 export function formatBytes(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, "")} MB`;
-  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${bytes} bytes`;
+  if (bytes >= 1024 * 1024) return t`${(bytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, "")} MB`;
+  if (bytes >= 1024) return t`${Math.round(bytes / 1024)} KB`;
+  return t`${bytes} bytes`;
 }
 
 /** Why a file can't be attached, in a sentence naming it. */
 export function unsupportedAttachmentMessage(name: string): string {
-  return `Can't attach \`${name}\`: LarkCode can attach images (PNG, JPEG, GIF or WebP) and text files, and this is neither.`;
+  return t`Can't attach \`${name}\`: LarkCode can attach images (PNG, JPEG, GIF or WebP) and text files, and this is neither.`;
 }
 
 /** Why a file is too big to attach, in a sentence naming it. */
 export function oversizedAttachmentMessage(name: string, kind: "image" | "text", bytes: number): string {
   const limit = formatBytes(maxAttachmentBytes(kind));
   return kind === "image"
-    ? `Can't attach \`${name}\`: it is ${formatBytes(bytes)}, and images can be at most ${limit}.`
-    : `Can't attach \`${name}\`: it is ${formatBytes(bytes)}, and text files can be at most ${limit}. Attach the part that matters.`;
+    ? t`Can't attach \`${name}\`: it is ${formatBytes(bytes)}, and images can be at most ${limit}.`
+    : t`Can't attach \`${name}\`: it is ${formatBytes(bytes)}, and text files can be at most ${limit}. Attach the part that matters.`;
 }
 
 /**

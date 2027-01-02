@@ -1,5 +1,7 @@
+import { type Language, msg, type TextTag, textOf, translator } from "@larkcode/i18n";
 import { MOCK_VIEWPORTS, MOCK_VIEWS, type MockViewport, mockViewsIn } from "@larkcode/schema";
 import { z } from "zod";
+import { everyForm } from "./document-language.js";
 
 /** At most this many screens are mocked up in a High Level Design. */
 export const MAX_SCREEN_MOCKS = 5;
@@ -157,35 +159,40 @@ export const MOCK_FENCE_LANG = "mock";
  * The HLD's mocks as numbered Markdown sections, each a ```mock fence the app draws as a picture. Backticks in the
  * HTML become character references, so the HTML can't end its fence early.
  */
-export function renderMocks(mocks: readonly ScreenMock[]): string {
+export function renderMocks(mocks: readonly ScreenMock[], language: Language = "en"): string {
+  const say = translator(language);
   return mocks
     .map(
       (mock, i) =>
-        `### Mock ${i + 1}: ${mock.screen}\n\n` +
+        `${say`### Mock ${i + 1}: ${mock.screen}`}\n\n` +
         `\`\`\`${MOCK_FENCE_LANG} ${mock.views.join(" ")}\n${mock.html.trim().replaceAll("`", "&#96;")}\n\`\`\`\n\n` +
-        `_${viewsLabel(mock.views)} mock._ ${mock.caption}`,
+        `_${say`${viewsLabel(mock.views, say)} mock.`}_ ${mock.caption}`,
     )
     .join("\n\n");
 }
 
 /** What starts the line in `spec.md` that lists the views the product supports. The user may edit it. */
-const VIEWS_LABEL = "**Views:**";
+const VIEWS_LABEL = msg("**Views:**");
 
 /** The design direction's line with the views the product supports, or "" for none. */
-export function renderViews(views: readonly MockViewport[]): string {
-  return views.length === 0 ? "" : `${VIEWS_LABEL} ${views.join(", ")}`;
+export function renderViews(views: readonly MockViewport[], language: Language = "en"): string {
+  return views.length === 0 ? "" : `${textOf(VIEWS_LABEL, language)} ${views.join(", ")}`;
 }
 
 /** The views a High Level Design says the product supports; empty when it doesn't, as in one written before it had to. */
 export function viewsOf(spec: string): MockViewport[] {
-  const line = spec.split("\n").find((text) => text.startsWith(VIEWS_LABEL));
-  return line === undefined ? [] : mockViewsIn(line.slice(VIEWS_LABEL.length));
+  const labels = everyForm(VIEWS_LABEL);
+  for (const line of spec.split("\n")) {
+    const label = labels.find((form) => line.startsWith(form));
+    if (label !== undefined) return mockViewsIn(line.slice(label.length));
+  }
+  return [];
 }
 
 /** "Desktop", "Desktop and mobile" or "Desktop, tablet and mobile". */
-function viewsLabel(views: readonly MockViewport[]): string {
+function viewsLabel(views: readonly MockViewport[], say: TextTag): string {
   const [first = "", ...rest] = views;
-  const label = rest.length === 0 ? first : `${[first, ...rest.slice(0, -1)].join(", ")} and ${rest.at(-1)}`;
+  const label = rest.length === 0 ? first : say`${[first, ...rest.slice(0, -1)].join(", ")} and ${rest.at(-1)}`;
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 

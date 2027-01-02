@@ -11,6 +11,7 @@ import {
   type RestartTarget,
   restartSession,
 } from "@larkcode/core";
+import { t } from "@larkcode/i18n";
 import { assertNever, type Chunk, type ChunkSource, chunkName, type PlanChunk } from "@larkcode/schema";
 import { openStore, providersFor, resumable, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
@@ -25,14 +26,14 @@ export async function nextCommand(args: string[], io: Io): Promise<number> {
  * After an approval (or a rejection): shows the next chunk. A failure here doesn't undo the decision, so it is
  * reported with how to retry rather than as a failed decision. `saved` says what was kept.
  */
-export async function continueAfterApproval(root: string, io: Io, saved = "Your approval is saved."): Promise<number> {
+export async function continueAfterApproval(root: string, io: Io, saved = t`Your approval is saved.`): Promise<number> {
   try {
     await presentNext(root, io);
     return 0;
   } catch (err) {
     if (io.signal?.aborted || !(err instanceof LarkCodeError)) throw err;
-    io.err(`larkcode: ${err.message}`);
-    io.err(`${saved} Run "larkcode next" to try again.`);
+    io.err(t`larkcode: ${err.message}`);
+    io.err(t`${saved} Run "larkcode next" to try again.`);
     return 1;
   }
 }
@@ -49,30 +50,32 @@ export async function backCommand(args: string[], io: Io): Promise<number> {
   if (values.to !== undefined) {
     const result = await goToChunk(root, values.to.padStart(3, "0"), { signal: io.signal });
     if (!result.moved) {
-      io.out(`"${result.reopened.title}" is already the chunk on show.`);
+      io.out(t`"${result.reopened.title}" is already the chunk on show.`);
       return 0;
     }
     io.out(
-      `Took ${plural(result.undoneChunks, "later chunk")} out of your files, and kept ${result.undoneChunks === 1 ? "it" : "them"} for when you come forward again.`,
+      result.undoneChunks === 1
+        ? t`Took 1 later chunk out of your files, and kept it for when you come forward again.`
+        : t`Took ${result.undoneChunks} later chunks out of your files, and kept them for when you come forward again.`,
     );
-    if (result.saved) io.out(`Everything as it was is saved in the checkpoint ${result.saved.ref}.`);
+    if (result.saved) io.out(t`Everything as it was is saved in the checkpoint ${result.saved.ref}.`);
     printReopened(result.reopened, io);
     return 0;
   }
   const result = await back(root, { discardEdits: values["discard-edits"], signal: io.signal });
   if (result.leftReview) {
-    io.out("Left the review of your edits; your files are as they were.");
+    io.out(t`Left the review of your edits; your files are as they were.`);
   }
   if (result.undone) {
     io.out(
-      `Took "${chunkName(await store.readPlan(), result.undone.chunkId)}" out of your files (${result.undone.files.join(", ")}).`,
+      t`Took "${chunkName(await store.readPlan(), result.undone.chunkId)}" out of your files (${result.undone.files.join(", ")}).`,
     );
   }
   if (result.reopened) {
     printReopened(result.reopened, io);
   } else {
-    io.out("Back at the LLD, before the first chunk.");
-    io.out(`Next: ${nextStepHint("PLAN_REVIEW")}`);
+    io.out(t`Back at the LLD, before the first chunk.`);
+    io.out(t`Next: ${nextStepHint("PLAN_REVIEW")}`);
   }
   return 0;
 }
@@ -85,29 +88,26 @@ export async function restartCommand(args: string[], io: Io): Promise<number> {
   const [target, ...rest] = positionals;
   if (!RESTART_TARGETS.includes(target as RestartTarget)) {
     throw new LarkCodeError(
-      'Say where to start over from: "larkcode restart plan", "restart spec" or "restart fresh".',
+      t`Say where to start over from: "larkcode restart plan", "restart spec" or "restart fresh".`,
     );
   }
   const root = singlePath("restart", rest, io);
   const result = await restartSession(root, target as RestartTarget, { signal: io.signal });
   if (!result.moved) {
-    io.out(`The session is already at ${result.phase}; nothing changed.`);
+    io.out(t`The session is already at ${result.phase}; nothing changed.`);
   } else {
-    if (result.undoneChunks > 0) io.out(`Took ${plural(result.undoneChunks, "chunk")} out of your files.`);
-    if (result.saved) io.out(`Everything as it was is saved in the checkpoint ${result.saved.ref}.`);
+    if (result.undoneChunks > 0)
+      io.out(t`Took ${result.undoneChunks} chunk${result.undoneChunks === 1 ? "" : "s"} out of your files.`);
+    if (result.saved) io.out(t`Everything as it was is saved in the checkpoint ${result.saved.ref}.`);
   }
-  io.out(`Next: ${nextStepHint(result.phase)}`);
+  io.out(t`Next: ${nextStepHint(result.phase)}`);
   return 0;
-}
-
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
 async function presentNext(root: string, io: Io): Promise<void> {
   const store = await openStore(root, io);
   const providerFor = await providersFor(store, io);
-  const presented = await resumable(root, io, "Write the next chunk", (journal) =>
+  const presented = await resumable(root, io, t`Write the next chunk`, (journal) =>
     nextChunk(root, {
       providerFor: (role) => journal.provider(providerFor(role)),
       env: io.env,
@@ -117,12 +117,12 @@ async function presentNext(root: string, io: Io): Promise<void> {
     }),
   );
   if (presented.done) {
-    io.out("Every remaining chunk was already in your code: the whole plan is built.");
-    io.out(`Next: ${nextStepHint("DONE")}`);
+    io.out(t`Every remaining chunk was already in your code: the whole plan is built.`);
+    io.out(t`Next: ${nextStepHint("DONE")}`);
     return;
   }
   printChunk(presented, io);
-  io.out(`Next: ${nextStepHint(presented.phase)}`);
+  io.out(t`Next: ${nextStepHint(presented.phase)}`);
 }
 
 function printDeliveryProgress(event: DeliveryEvent, io: Io): void {
@@ -130,12 +130,12 @@ function printDeliveryProgress(event: DeliveryEvent, io: Io): void {
     case "chunk-preparing": {
       const what = `"${event.chunk.title}"`;
       io.out(
-        event.source === "alternative" && isFixing(event.chunk) ? `Fixing ${what}...` : PREPARING[event.source](what),
+        event.source === "alternative" && isFixing(event.chunk) ? t`Fixing ${what}...` : PREPARING[event.source](what),
       );
       return;
     }
     case "chunk-rewriting":
-      if (event.round > 1) io.out(`  Fixing the chunk (attempt ${event.round})...`);
+      if (event.round > 1) io.out(t`  Fixing the chunk (attempt ${event.round})...`);
       return;
     case "chunk-unused-support":
     case "chunk-unwired":
@@ -145,7 +145,7 @@ function printDeliveryProgress(event: DeliveryEvent, io: Io): void {
       io.out(`  ${event.message}`);
       return;
     case "chunk-building":
-      io.out("  Building...");
+      io.out(t`  Building...`);
       return;
     case "chunk-rewrite-failed":
       for (const issue of event.issues) io.out(`  ${issue.split("\n")[0] ?? ""}`);
@@ -154,10 +154,10 @@ function printDeliveryProgress(event: DeliveryEvent, io: Io): void {
       // The line budget is the chunker's guidance only; the user doesn't need to hear about it.
       return;
     case "chunk-explaining":
-      io.out("Explaining it...");
+      io.out(t`Explaining it...`);
       return;
     case "chunk-skipped":
-      io.out(`Skipping "${event.chunk.title}": your code already does it.`);
+      io.out(t`Skipping "${event.chunk.title}": your code already does it.`);
       return;
     default:
       assertNever(event);
@@ -165,34 +165,35 @@ function printDeliveryProgress(event: DeliveryEvent, io: Io): void {
 }
 
 const PREPARING: Readonly<Record<ChunkSource, (what: string) => string>> = {
-  "answer-key": (what) => `Preparing ${what}...`,
-  generated: (what) => `Writing ${what}...`,
+  "answer-key": (what) => t`Preparing ${what}...`,
+  generated: (what) => t`Writing ${what}...`,
   regenerated: (what) =>
-    `Preparing ${what}. The project has changed since the plan was made, so the chunk is being rewritten to fit...`,
-  alternative: (what) => `Writing a different approach to ${what}...`,
+    t`Preparing ${what}. The project has changed since the plan was made, so the chunk is being rewritten to fit...`,
+  alternative: (what) => t`Writing a different approach to ${what}...`,
 };
 
 /** What the user can do with the chunk they went back to: move on from an approved one, or decide on it again. */
 function printReopened(reopened: PlanChunk, io: Io): void {
   if (reopened.status === "approved") {
-    io.out(`"${reopened.title}" is the chunk on show again. You approved it, so it stays approved.`);
+    io.out(t`"${reopened.title}" is the chunk on show again. You approved it, so it stays approved.`);
     io.out(
-      'Next: "larkcode approve" moves on, and the chunks after it come back as you left them. If you change this ' +
-        "chunk first, the approved chunks after it are written again and need approving again.",
+      t`Next: "larkcode approve" moves on, and the chunks after it come back as you left them. If you change this chunk first, the approved chunks after it are written again and need approving again.`,
     );
     return;
   }
-  io.out(`"${reopened.title}" is waiting for your decision again.`);
-  io.out(`Next: ${nextStepHint("AWAIT_DECISION")}`);
+  io.out(t`"${reopened.title}" is waiting for your decision again.`);
+  io.out(t`Next: ${nextStepHint("AWAIT_DECISION")}`);
 }
 
 function printChunk(presented: PresentedChunk, io: Io): void {
   const { chunk, planChunk, position, total } = presented;
   io.out("");
-  io.out(`${planChunk.title} (${position} of ${total})`);
-  if (chunk.source === "regenerated") io.out("(Rewritten to fit your changes to the project.)");
+  io.out(t`${planChunk.title} (${position} of ${total})`);
+  if (chunk.source === "regenerated") io.out(t`(Rewritten to fit your changes to the project.)`);
   if (chunk.source === "alternative") {
-    io.out(isFixing(planChunk) ? "(Fixed as you asked.)" : "(A different approach, since you rejected the last one.)");
+    io.out(
+      isFixing(planChunk) ? t`(Fixed as you asked.)` : t`(A different approach, since you rejected the last one.)`,
+    );
   }
   io.out("");
   io.out(chunk.summary);
@@ -200,29 +201,29 @@ function printChunk(presented: PresentedChunk, io: Io): void {
   for (const change of chunk.changes) {
     io.out("");
     const about = summaries.get(change.file);
-    if (about) io.out(`About ${change.file}: ${about}`);
+    if (about) io.out(t`About ${change.file}: ${about}`);
     io.out(change.patch.trimEnd());
   }
   printNotes(chunk, io);
   io.out("");
-  io.out(`Verify: ${chunk.verify}`);
+  io.out(t`Verify: ${chunk.verify}`);
   if (chunk.next) {
-    io.out(`After this: ${chunk.next.title}. ${chunk.next.summary} (connects via ${chunk.next.connectsVia})`);
+    io.out(t`After this: ${chunk.next.title}. ${chunk.next.summary} (connects via ${chunk.next.connectsVia})`);
   } else {
-    io.out("This is the last chunk.");
+    io.out(t`This is the last chunk.`);
   }
 }
 
 /** Prints the chunk's hover notes and why-notes. */
 export function printNotes(chunk: Chunk, io: Io): void {
   io.out("");
-  io.out("Notes:");
+  io.out(t`Notes:`);
   for (const { file, range, kind, text } of chunk.annotations) {
     const lines = range.startLine === range.endLine ? `${range.startLine}` : `${range.startLine}-${range.endLine}`;
     io.out(`  ${file}:${lines} [${kind}] ${text}`);
   }
   if (chunk.whyNotes.length === 0) return;
   io.out("");
-  io.out("Why:");
-  for (const note of chunk.whyNotes) io.out(`  - ${note.decision}, not ${note.alternative}: ${note.reason}`);
+  io.out(t`Why:`);
+  for (const note of chunk.whyNotes) io.out(t`  - ${note.decision}, not ${note.alternative}: ${note.reason}`);
 }

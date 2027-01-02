@@ -1,9 +1,19 @@
+import { t, textOf } from "@larkcode/i18n";
 import type { HarnessView } from "@larkcode/rpc";
 import type { LayoutSetting, Phase } from "@larkcode/schema";
 import { type DockviewApi, DockviewReact, type DockviewReadyEvent, themeDark, themeLight } from "dockview-react";
 import { type FunctionComponent, useCallback, useEffect, useRef, useState } from "react";
 import type { ColorScheme } from "./highlight.js";
-import { applyDock, applyLayout, currentDock, type DockPanelId, layoutKey, showPanel } from "./layout-presets.js";
+import {
+  applyDock,
+  applyLayout,
+  currentDock,
+  DOCK_PANEL_IDS,
+  type DockPanelId,
+  layoutKey,
+  PANEL_TITLES,
+  showPanel,
+} from "./layout-presets.js";
 import { ChangesPanel } from "./panels/changes-panel.js";
 import { CodePanel } from "./panels/code-panel.js";
 import { HistoryPanel } from "./panels/history-panel.js";
@@ -11,6 +21,7 @@ import { ManualTestsPanel } from "./panels/manual-tests-panel.js";
 import { PlanPanel } from "./panels/plan-panel.js";
 import { QuizPanel } from "./panels/quiz-panel.js";
 import { ReviewPanel } from "./panels/review-panel.js";
+import { useLanguage } from "./use-language.js";
 import type { PlanView } from "./workspace-nav.js";
 
 /** The panels, by dockview component name. Each reads the session from context. */
@@ -141,6 +152,11 @@ export function focusMomentFor(harness: FocusInputs): FocusMoment | undefined {
   }
 }
 
+/** Gives every panel's tab its title in the language LarkCode is shown in. */
+function titlePanels(api: DockviewApi): void {
+  for (const id of DOCK_PANEL_IDS) api.getPanel(id)?.api.setTitle(textOf(PANEL_TITLES[id]));
+}
+
 /** The dock's state and how the Layout menu changes it. */
 export interface DockController {
   /** Undefined until the dock has rendered. */
@@ -175,7 +191,8 @@ export function useDockController(
   const lay = useCallback((target: DockviewApi, setting: LayoutSetting): boolean => {
     applied.current = layoutKey(setting);
     const ok = applyLayout(target, setting);
-    if (!ok) problem.current("The project's saved layout couldn't be loaded, so the Learner layout is shown.");
+    titlePanels(target);
+    if (!ok) problem.current(t`The project's saved layout couldn't be loaded, so the Learner layout is shown.`);
     // A fresh arrangement starts with the panel the session needs in front.
     target.getPanel(focus.current)?.api.setActive();
     return ok;
@@ -230,6 +247,13 @@ export function DockLayout({
   const { api } = dock;
   const panel = focus?.panel;
   const key = focus?.key;
+  const language = useLanguage();
+
+  // A saved arrangement carries the titles of the language it was saved in.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the titles change with `language`
+  useEffect(() => {
+    if (api) titlePanels(api);
+  }, [api, language]);
 
   useEffect(() => {
     if (api && panel && key !== undefined) showPanel(api, panel);

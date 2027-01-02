@@ -30,6 +30,7 @@
     "@ai-sdk/moonshotai": "3.0.94",
     "@ai-sdk/openai": "^4.0.125",
     "@ai-sdk/openai-compatible": "^3.0.96",
+    "@larkcode/i18n": "workspace:*",
     "@larkcode/schema": "workspace:*",
     "ai": "^7.0.184",
     "zod": "^4.6.7"

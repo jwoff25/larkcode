@@ -1,4 +1,5 @@
 import { defaultTrustFile, EndpointTrustStore, keyedEndpoints, LarkCodeError, trustQuestion } from "@larkcode/core";
+import { t } from "@larkcode/i18n";
 import { askYesNo, openStore, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
 
@@ -11,7 +12,7 @@ export async function trustCommand(args: string[], io: Io): Promise<number> {
   const config = await (await openStore(root, io)).readConfig();
   const endpoints = keyedEndpoints(config, io.env);
   if (endpoints.length === 0) {
-    io.out("No model of this project sends an API key to a custom endpoint, so there is nothing to allow.");
+    io.out(t`No model of this project sends an API key to a custom endpoint, so there is nothing to allow.`);
     return 0;
   }
   const store = new EndpointTrustStore(defaultTrustFile(io.env));
@@ -20,18 +21,18 @@ export async function trustCommand(args: string[], io: Io): Promise<number> {
   for (const endpoint of endpoints) {
     const label = `${endpoint.apiKeyEnv} → ${endpoint.baseUrl} (${endpoint.roles.join(", ")})`;
     if (await store.isTrusted(endpoint)) {
-      io.out(`Already allowed: ${label}`);
+      io.out(t`Already allowed: ${label}`);
       continue;
     }
     if (!ask) {
-      throw new LarkCodeError('"larkcode trust" asks before allowing an endpoint, so run it in a terminal.');
+      throw new LarkCodeError(t`"larkcode trust" asks before allowing an endpoint, so run it in a terminal.`);
     }
-    if (await askYesNo(ask, `${trustQuestion(endpoint)} Allow it? (y/N)`)) {
+    if (await askYesNo(ask, t`${trustQuestion(endpoint)} Allow it? (y/N)`)) {
       await store.trust([endpoint]);
-      io.out(`Allowed: ${label}`);
+      io.out(t`Allowed: ${label}`);
     } else {
       refused += 1;
-      io.out(`Not allowed: ${label}`);
+      io.out(t`Not allowed: ${label}`);
     }
   }
   return refused === 0 ? 0 : 1;

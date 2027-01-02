@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import {
   estimateRequestTokens,
   type Message,
@@ -469,7 +470,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
       if (err instanceof ProviderRequestError && err.isRefused) return "refused";
       const mayPass = err instanceof ProviderRequestError && (err.hasStalled || err.hasBrokenOff);
       if (!mayPass || isRetry || signal?.aborted) throw roleFailure(role, err);
-      narrate(`${modelName(provider.id)} stopped answering, so I'm asking it again.`);
+      narrate(t`${modelName(provider.id)} stopped answering, so I'm asking it again.`);
       return this.ask(shouldThink, true);
     }
   }
@@ -547,21 +548,21 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
       case "read_file":
         return this.withInput(call, ReadFileSchema, ({ path, start_line, end_line, before }) => {
           const lines = { startLine: start_line ?? (end_line ? 1 : 0), endLine: end_line ?? 0 };
-          const activity = `Reading \`${path}\`${before ? " as it was before" : ""}`;
+          const activity = t`Reading \`${path}\`${before ? t` as it was before` : ""}`;
           return this.look({ tool: "read", path, pattern: "", ...lines }, activity, before === true);
         });
       case "search":
         return this.withInput(call, SearchSchema, ({ pattern, path }) =>
           this.look(
             { tool: "search", path: path ?? "", pattern, startLine: 0, endLine: 0 },
-            `Searching for \`${pattern}\``,
+            t`Searching for \`${pattern}\``,
           ),
         );
       case "list_files":
         return this.withInput(call, ListFilesSchema, ({ path }) =>
           this.look(
             { tool: "list", path: path ?? "", pattern: "", startLine: 0, endLine: 0 },
-            `Listing ${path ? `\`${path}\`` : "the project"}`,
+            t`Listing ${path ? `\`${path}\`` : t`the project`}`,
           ),
         );
       case "edit_file":
@@ -569,7 +570,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
           const current = await this.currentFile(path);
           if (current === undefined) return failed(`${path} doesn't exist. Create it with write_file.`);
           const { content, applied, problems } = applyFittingEdits(current, edits);
-          const done = applied === 0 ? undefined : await this.change(path, content, `Editing \`${path}\``);
+          const done = applied === 0 ? undefined : await this.change(path, content, t`Editing \`${path}\``);
           if (done?.isError || (done && problems.length === 0)) return done;
           const made = applied === 0 ? "Nothing changed" : `${applied} of ${edits.length} edits are made`;
           return failed(
@@ -617,7 +618,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     if (part === undefined) {
       return failed(`There is no part called ${name}. These are the parts: ${heldBack.map((p) => p.name).join("; ")}.`);
     }
-    report(`Reading the design (${part.name})`);
+    report(t`Reading the design (${part.name})`);
     return { output: part.text };
   }
 
@@ -638,7 +639,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
       return failed(`${path} isn't one of the chunk's files, so change only the lines it needs, with edit_file.`);
     }
     const note = current !== undefined && isMostlyTheSame(current, content) ? REWRITE_NOTE : "";
-    return this.change(path, content, `Writing \`${path}\``, note);
+    return this.change(path, content, t`Writing \`${path}\``, note);
   }
 
   private async delete(path: string): Promise<CallResult> {
@@ -649,7 +650,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     // A file this chunk made is always its own to take back.
     const problem = isInBase ? (pathProblem(path) ?? deleteProblem?.(path)) : undefined;
     if (problem !== undefined) return failed(problem);
-    report(`Deleting \`${path}\``);
+    report(t`Deleting \`${path}\``);
     this.set(path, undefined);
     if (!isInBase) this.changed.delete(path);
     return { output: `Done: ${path} is deleted. Anything that still imports it has to change too.` };

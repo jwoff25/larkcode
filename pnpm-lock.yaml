@@ -33,6 +33,9 @@ importers:
       '@larkcode/core':
         specifier: workspace:*
         version: link:../core
+      '@larkcode/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       '@larkcode/providers':
         specifier: workspace:*
         version: link:../providers
@@ -45,6 +48,9 @@ importers:
 
   packages/core:
     dependencies:
+      '@larkcode/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       '@larkcode/providers':
         specifier: workspace:*
         version: link:../providers
@@ -77,6 +83,9 @@ importers:
       '@larkcode/core':
         specifier: workspace:*
         version: link:../core
+      '@larkcode/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       '@larkcode/providers':
         specifier: workspace:*
         version: link:../providers
@@ -117,6 +126,8 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+  packages/i18n: {}
+
   packages/plugin-claude-code:
     devDependencies:
       '@larkcode/cli':
@@ -149,6 +160,9 @@ importers:
       '@ai-sdk/openai-compatible':
         specifier: ^3.0.96
         version: 3.0.96(zod@4.6.7)
+      '@larkcode/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       '@larkcode/schema':
         specifier: workspace:*
         version: link:../schema
@@ -161,6 +175,9 @@ importers:
 
   packages/rpc:
     dependencies:
+      '@larkcode/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       '@larkcode/schema':
         specifier: workspace:*
         version: link:../schema
@@ -170,12 +187,18 @@ importers:
 
   packages/schema:
     dependencies:
+      '@larkcode/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       zod:
         specifier: ^4.6.7
         version: 4.6.7
 
   packages/ui:
     dependencies:
+      '@larkcode/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       '@larkcode/rpc':
         specifier: workspace:*
         version: link:../rpc

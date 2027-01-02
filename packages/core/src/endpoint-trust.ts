@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { t } from "@larkcode/i18n";
 import { DEFAULT_API_KEY_ENV, type ModelProvider, type ModelSource } from "@larkcode/providers";
 import { type Config, EnvVarNameSchema, isProviderEndpoint, type ModelRef, type Role } from "@larkcode/schema";
 import { z } from "zod";
@@ -102,7 +103,7 @@ export class EndpointTrustStore {
     }
     const parsed = TrustFileSchema.safeParse(json);
     if (!parsed.success) {
-      throw new LarkCodeError(`${this.path} is invalid. Fix it, or delete it and allow your endpoints again.`);
+      throw new LarkCodeError(t`${this.path} is invalid. Fix it, or delete it and allow your endpoints again.`);
     }
     return parsed.data.endpoints.map((e) => ({ ...e, baseUrl: normaliseBaseUrl(e.baseUrl) }));
   }
@@ -139,16 +140,15 @@ export function endpointTrust(
   };
   const decide = async (endpoint: KeyedEndpoint): Promise<void> => {
     if (await store.isTrusted(endpoint)) return;
-    const what = `your ${endpoint.apiKeyEnv} API key to ${endpoint.baseUrl}`;
+    const what = t`your ${endpoint.apiKeyEnv} API key to ${endpoint.baseUrl}`;
     if (!confirm) {
       throw new LarkCodeError(
-        `This project's LarkCode settings would send ${what}, a server you haven't allowed. If you set that endpoint up ` +
-          'yourself, run "larkcode trust" in a terminal to allow it; otherwise remove baseUrl from its config.json.',
+        t`This project's LarkCode settings would send ${what}, a server you haven't allowed. If you set that endpoint up yourself, run "larkcode trust" in a terminal to allow it; otherwise remove baseUrl from its config.json.`,
       );
     }
     if (!(await ask(endpoint, confirm))) {
       throw new LarkCodeError(
-        `Didn't send ${what}. Fix or remove baseUrl in the project's config.json, or allow the endpoint if you trust it.`,
+        t`Didn't send ${what}. Fix or remove baseUrl in the project's config.json, or allow the endpoint if you trust it.`,
       );
     }
     await store.trust([endpoint]);
@@ -170,10 +170,7 @@ export function endpointTrust(
 
 /** The question to ask before allowing `endpoint`. */
 export function trustQuestion(endpoint: KeyedEndpoint): string {
-  return (
-    `This project's LarkCode settings send your ${endpoint.apiKeyEnv} API key to ${endpoint.baseUrl}, which ` +
-    "isn't the provider's own server. Allow it only if you set that endpoint up yourself."
-  );
+  return t`This project's LarkCode settings send your ${endpoint.apiKeyEnv} API key to ${endpoint.baseUrl}, which isn't the provider's own server. Allow it only if you set that endpoint up yourself.`;
 }
 
 /** `provider`, made to pass `trust` for `endpoint` before every request. */

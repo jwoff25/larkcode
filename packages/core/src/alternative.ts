@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { ModelProvider } from "@larkcode/providers";
 import { type Attempt, type Budget, isTestFile, type PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
@@ -308,8 +309,7 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
       const outdated = await outdatedAddedDependencies(manifests, latestVersion);
       if (outdated.length > 0) {
         narrate(
-          `This alternative adds older releases than the current ones: ${outdatedList(outdated)}. ` +
-            "I'm asking the chunker to start on the current versions instead.",
+          t`This alternative adds older releases than the current ones: ${outdatedList(outdated)}. I'm asking the chunker to start on the current versions instead.`,
         );
         issues.push(outdatedDependencyIssue(outdated));
       }
@@ -369,18 +369,16 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
       type: "chunk-unchecked",
       message:
         (stopped === undefined
-          ? `This version still fails its checks after ${MAX_CHUNK_CODE_ROUNDS} attempts, so `
-          : `${stopped}\nSo `) +
-        "LarkCode is showing the attempt that got furthest instead of stopping. " +
+          ? t`This version still fails its checks after ${MAX_CHUNK_CODE_ROUNDS} attempts, so `
+          : t`${stopped}\nSo `) +
+        t`LarkCode is showing the attempt that got furthest instead of stopping. ` +
         (stopped === undefined ? `${failureSummary(furthest.outcome)}. ` : "") +
-        "Ask in the chat to fix it (it can read the error and the project), or reject the chunk and say what's wrong.",
+        t`Ask in the chat to fix it (it can read the error and the project), or reject the chunk and say what's wrong.`,
     });
     return { appliedSha: furthest.appliedSha, planChunk: furthest.planChunk, isFailing: true };
   }
   throw new LarkCodeError(
-    `No alternative to chunk ${input.chunk.id} passed LarkCode's checks after ${MAX_CHUNK_CODE_ROUNDS} attempts:\n` +
-      `${failures.map((i) => `  - ${i}`).join("\n")}\n` +
-      'Run "larkcode next" to try again, or "larkcode back" to return to the previous chunk.',
+    t`No alternative to chunk ${input.chunk.id} passed LarkCode's checks after ${MAX_CHUNK_CODE_ROUNDS} attempts:\n${failures.map((i) => `  - ${i}`).join("\n")}\nRun "larkcode next" to try again, or "larkcode back" to return to the previous chunk.`,
   );
 }
 
@@ -421,12 +419,12 @@ async function lookedAt(
     review(appliedSha, await filesOf(git, baseSha, appliedSha), stop);
   const issues = await limit.firstLook((stop) => lookAt(first, stop));
   if (issues === undefined) {
-    narrate("Comparing the screen before and after the fix took too long, so try the fix yourself.");
+    narrate(t`Comparing the screen before and after the fix took too long, so try the fix yourself.`);
     return first;
   }
   if (issues.length === 0) return first;
   const listed = (found: readonly string[]) => found.map((issue) => `- ${issue}`).join("\n");
-  narrate(`I compared the screen before and after the fix, and it isn't right yet:\n${listed(issues)}`);
+  narrate(t`I compared the screen before and after the fix, and it isn't right yet:\n${listed(issues)}`);
   const reason =
     `${sentBack.reason ?? "(no reason given)"}\n\nYour fix for that is in the files above. LarkCode opened the screen ` +
     `as the user saw it and with your fix, and it isn't right yet:\n${listed(issues)}`;
@@ -441,12 +439,12 @@ async function lookedAt(
     const left = second.isFailing ? issues : await lookAt(second);
     const isBetter = !second.isFailing && left.length <= issues.length;
     const open = isBetter ? left : issues;
-    if (!isBetter) narrate("A second try at the fix was no better, so I kept the first.");
-    if (open.length > 0) narrate(`Still open after the fix, so have a look at it yourself:\n${listed(open)}`);
+    if (!isBetter) narrate(t`A second try at the fix was no better, so I kept the first.`);
+    if (open.length > 0) narrate(t`Still open after the fix, so have a look at it yourself:\n${listed(open)}`);
     return isBetter ? { ...second, planChunk: { ...second.planChunk, attempts: chunk.attempts } } : first;
   } catch (err) {
     if (!limit.isUp && (!(err instanceof LarkCodeError) || signal?.aborted)) throw err;
-    narrate(`A second try at the fix couldn't be finished, so I kept the first. Still open:\n${listed(issues)}`);
+    narrate(t`A second try at the fix couldn't be finished, so I kept the first. Still open:\n${listed(issues)}`);
     return first;
   }
 }

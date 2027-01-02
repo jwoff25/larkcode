@@ -1,3 +1,4 @@
+import { t, textOf } from "@larkcode/i18n";
 import {
   generateObject,
   type Message,
@@ -7,7 +8,7 @@ import {
   ProviderRequestError,
   StructuredOutputError,
 } from "@larkcode/providers";
-import type { Role } from "@larkcode/schema";
+import { ROLE_LABELS, type Role } from "@larkcode/schema";
 import type { z } from "zod";
 import { reportingCalls } from "./activity.js";
 import { checkPromptFits, contextHint } from "./context-window.js";
@@ -103,8 +104,7 @@ export async function callRole<TInput, TOutput>(
   } catch (err) {
     const imageHint =
       err instanceof ProviderRequestError && (options.images?.length ?? 0) > 0
-        ? " The message had images attached: if this model can't read images, choose one that can for the " +
-          `${prompt.role} role in Settings, or send the message without them.`
+        ? t` The message had images attached: if this model can't read images, choose one that can for the ${textOf(ROLE_LABELS[prompt.role])} role in Settings, or send the message without them.`
         : "";
     throw roleFailure(prompt.role, err, `${imageHint}${overflow === undefined ? "" : ` ${contextHint(overflow)}`}`);
   }
@@ -113,7 +113,7 @@ export async function callRole<TInput, TOutput>(
 /** A failed model call as an error for the user, with `hint` after what went wrong; any other error as it is. */
 export function roleFailure(role: Role, err: unknown, hint = ""): unknown {
   if (!(err instanceof ProviderRequestError || err instanceof StructuredOutputError)) return err;
-  return new LarkCodeError(`The ${role} model failed. ${err.message}${hint}`, { cause: err });
+  return new LarkCodeError(t`The ${textOf(ROLE_LABELS[role])} model failed. ${err.message}${hint}`, { cause: err });
 }
 
 /** `messages` with `images` added to the last user message, which is the one that carries the user's request. */

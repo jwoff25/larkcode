@@ -1,4 +1,5 @@
 import { LarkCodeError } from "@larkcode/core";
+import { t } from "@larkcode/i18n";
 import {
   applyModePreset,
   type CheckCommands,
@@ -6,6 +7,7 @@ import {
   DepthSchema,
   EnvVarNameSchema,
   formatCommandLine,
+  LanguageSchema,
   ManualTestModeSchema,
   type ModelRef,
   ModeSchema,
@@ -28,6 +30,7 @@ const BUDGET_FIELDS = ["targetMin", "targetMax", "boilerplateMax"] as const;
 /** The keys `larkcode config set` takes, for help and error messages. `<role>` is a role name or `all`. */
 export const SETTING_KEYS = [
   "mode",
+  "language",
   "depth",
   "quiz.mode",
   "quiz.passThreshold",
@@ -52,6 +55,7 @@ export const SETTING_KEYS = [
 export function settingLines(settings: ProjectSettings): [string, string][] {
   const lines: [string, string][] = [
     ["mode", settings.mode],
+    ["language", settings.language ?? t`same as LarkCode`],
     ["depth", settings.depth],
     ["quiz.mode", settings.quiz.mode],
     ["quiz.passThreshold", `${settings.quiz.passThreshold} (${Math.round(settings.quiz.passThreshold * 100)}%)`],
@@ -60,7 +64,7 @@ export function settingLines(settings: ProjectSettings): [string, string][] {
   ];
   for (const role of RoleSchema.options) {
     const ref = settings.models[role];
-    lines.push([`models.${role}`, ref ? `${ref.provider}:${ref.model}` : "not set"]);
+    lines.push([`models.${role}`, ref ? `${ref.provider}:${ref.model}` : t`not set`]);
     for (const option of MODEL_OPTIONS) {
       const value = ref?.[option];
       if (value !== undefined) lines.push([`models.${role}.${option}`, String(value)]);
@@ -68,13 +72,13 @@ export function settingLines(settings: ProjectSettings): [string, string][] {
   }
   for (const command of CHECK_COMMANDS) {
     const words = settings.checks?.[command];
-    lines.push([`checks.${command}`, words ? formatCommandLine(words) : "not set"]);
+    lines.push([`checks.${command}`, words ? formatCommandLine(words) : t`not set`]);
   }
   const timeoutMs = settings.checks?.timeoutMs;
   lines.push(["checks.timeoutMs", timeoutMs === undefined ? "default" : String(timeoutMs)]);
   const preview = settings.checks?.preview;
-  lines.push(["checks.preview.command", preview?.command ? formatCommandLine(preview.command) : "not set"]);
-  lines.push(["checks.preview.url", preview?.url ?? "not set"]);
+  lines.push(["checks.preview.command", preview?.command ? formatCommandLine(preview.command) : t`not set`]);
+  lines.push(["checks.preview.url", preview?.url ?? t`not set`]);
   lines.push(["skills.builtin", settings.skills?.builtin === false ? "off" : "on"]);
   lines.push(["design.review", settings.design?.review === false ? "off" : "on"]);
   const { loop, review, lean } = chunkSettings(settings);
@@ -93,10 +97,14 @@ export function applySetting(settings: ProjectSettings, key: string, value: stri
   const [section, name, field, ...extra] = key.split(".");
   if (extra.length > 0) throw unknownKey(key);
   const required = (): string => {
-    if (value === undefined) throw new LarkCodeError(`${key} can't be unset; set it to another value instead.`);
+    if (value === undefined) throw new LarkCodeError(t`${key} can't be unset; set it to another value instead.`);
     return value;
   };
   if (section === "mode" && name === undefined) return applyModePreset(settings, choice(ModeSchema, key, required()));
+  if (section === "language" && name === undefined) {
+    const { language: _old, ...rest } = settings;
+    return value === undefined ? rest : { ...rest, language: choice(LanguageSchema, key, value) };
+  }
   if (section === "depth" && name === undefined) return { ...settings, depth: choice(DepthSchema, key, required()) };
   if (section === "quiz" && field === undefined) {
     if (name === "mode")
@@ -111,7 +119,7 @@ export function applySetting(settings: ProjectSettings, key: string, value: stri
     return { ...settings, budget: { ...settings.budget, [name]: wholeNumber(key, required()) } };
   }
   if (section === "models" && name !== undefined) {
-    const roles = name === "all" ? RoleSchema.options : [choice(RoleSchema, key, name, "a role name or all")];
+    const roles = name === "all" ? RoleSchema.options : [choice(RoleSchema, key, name, t`a role name or all`)];
     let models = settings.models;
     for (const role of roles) models = { ...models, [role]: changeModel(models[role], role, key, field, value) };
     // Unsetting a role's model leaves `undefined` behind; drop it so the config has no such key.
@@ -170,7 +178,7 @@ function onOff(key: string, text: string): boolean {
   const word = text.trim().toLowerCase();
   if (word === "on" || word === "true") return true;
   if (word === "off" || word === "false") return false;
-  throw new LarkCodeError(`${key} takes on or off, not "${text}".`);
+  throw new LarkCodeError(t`${key} takes on or off, not "${text}".`);
 }
 
 /** One role's model after `models.<role>[.<field>]` is set to `value` (or unset). */
@@ -184,14 +192,14 @@ function changeModel(
   if (field === undefined) return value === undefined ? undefined : modelFromText(key, value);
   if (!ref) {
     throw new LarkCodeError(
-      `The ${role} role has no model yet. Set one first, such as "larkcode config set models.${role} anthropic:claude-sonnet-5-5".`,
+      t`The ${role} role has no model yet. Set one first, such as "larkcode config set models.${role} anthropic:claude-sonnet-5-5".`,
     );
   }
   // Built loosely: `saveSettings` checks the whole model (an OpenAI-compatible one needs its baseUrl, and so on).
   const loose: Record<string, unknown> = { ...ref };
   if (field === "provider" || field === "model") {
     if (value === undefined)
-      throw new LarkCodeError(`${key} can't be unset; unset models.${role} to remove the model.`);
+      throw new LarkCodeError(t`${key} can't be unset; unset models.${role} to remove the model.`);
     loose[field] = field === "provider" ? choice(ProviderKindSchema, key, value) : value;
   } else if (isOneOf(MODEL_OPTIONS, field)) {
     loose[field] = value === undefined ? undefined : modelOption(field, key, value);
@@ -206,7 +214,7 @@ function modelFromText(key: string, text: string): ModelRef {
   const colon = text.indexOf(":");
   const model = text.slice(colon + 1).trim();
   if (colon < 0 || model === "") {
-    throw new LarkCodeError(`${key} takes provider:model, such as anthropic:claude-sonnet-5-5.`);
+    throw new LarkCodeError(t`${key} takes provider:model, such as anthropic:claude-sonnet-5-5.`);
   }
   const provider = choice(ProviderKindSchema, key, text.slice(0, colon).trim());
   // A loose object again: an OpenAI-compatible model needs a baseUrl, which `saveSettings` asks for.
@@ -218,7 +226,7 @@ function modelOption(field: ModelOption, key: string, value: string): string | n
     case "baseUrl":
       return value;
     case "apiKeyEnv":
-      return choiceOf(EnvVarNameSchema, key, value, "an environment variable name, such as WORK_ANTHROPIC_KEY");
+      return choiceOf(EnvVarNameSchema, key, value, t`an environment variable name, such as WORK_ANTHROPIC_KEY`);
     case "maxContext":
     case "maxOutputTokens":
       return wholeNumber(key, value);
@@ -229,12 +237,12 @@ function modelOption(field: ModelOption, key: string, value: string): string | n
 
 function command(key: string, text: string): string[] {
   const parsed = parseCommandLine(text);
-  if (!parsed.ok) throw new LarkCodeError(`${key}: ${parsed.error} Quote the whole command, such as "npm run build".`);
+  if (!parsed.ok) throw new LarkCodeError(t`${key}: ${parsed.error} Quote the whole command, such as "npm run build".`);
   return parsed.command;
 }
 
 function wholeNumber(key: string, text: string): number {
-  if (!/^\d+$/.test(text.trim()) || Number(text) <= 0) throw new LarkCodeError(`${key} takes a whole number above 0.`);
+  if (!/^\d+$/.test(text.trim()) || Number(text) <= 0) throw new LarkCodeError(t`${key} takes a whole number above 0.`);
   return Number(text);
 }
 
@@ -245,18 +253,18 @@ function fraction(key: string, text: string): number {
   const number = Number(isPercent ? trimmed.slice(0, -1) : trimmed);
   const result = isPercent ? number / 100 : number;
   if (trimmed === "" || trimmed === "%" || !Number.isFinite(result) || result < 0 || result > 1) {
-    throw new LarkCodeError(`${key} takes a number from 0 to 1, or a percentage such as 80%.`);
+    throw new LarkCodeError(t`${key} takes a number from 0 to 1, or a percentage such as 80%.`);
   }
   return result;
 }
 
 function choice<T extends string>(schema: z.ZodEnum<Record<T, T>>, key: string, value: string, what?: string): T {
-  return choiceOf(schema, key, value, what ?? `one of ${schema.options.join(", ")}`);
+  return choiceOf(schema, key, value, what ?? t`one of ${schema.options.join(", ")}`);
 }
 
 function choiceOf<T>(schema: z.ZodType<T>, key: string, value: string, what: string): T {
   const parsed = schema.safeParse(value);
-  if (!parsed.success) throw new LarkCodeError(`${key} takes ${what}, not "${value}".`);
+  if (!parsed.success) throw new LarkCodeError(t`${key} takes ${what}, not "${value}".`);
   return parsed.data;
 }
 
@@ -266,6 +274,6 @@ function isOneOf<T extends string>(options: readonly T[], value: string | undefi
 
 function unknownKey(key: string): LarkCodeError {
   return new LarkCodeError(
-    `There is no setting called ${key}. The settings are: ${SETTING_KEYS.join(", ")} (<role> is ${RoleSchema.options.join(", ")} or all).`,
+    t`There is no setting called ${key}. The settings are: ${SETTING_KEYS.join(", ")} (<role> is ${RoleSchema.options.join(", ")} or all).`,
   );
 }

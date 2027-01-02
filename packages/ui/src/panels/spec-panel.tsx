@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import { Markdown } from "../chat/markdown.js";
 import { HelpTip, HLD_HELP } from "../help-tip.js";
 import { useHarness } from "../session-context.js";
@@ -14,23 +15,18 @@ export function SpecPanel() {
   if (phase === "SPEC" && !request) {
     return (
       <div className="panel spec">
-        <p className="panel-empty">
-          No HLD yet. Describe what you want in the chat: small changes get a short High Level Design automatically, and
-          bigger ones get a full one here for you to review.
-        </p>
+        <p className="panel-empty">{t`No HLD yet. Describe what you want in the chat: small changes get a short High Level Design automatically, and bigger ones get a full one here for you to review.`}</p>
       </div>
     );
   }
   return (
     <div className="panel spec">
       {phase === "SPEC_REVIEW" ? (
-        <p className="panel-callout">
-          Review the High Level Design, then approve it, or tell LarkCode what to change in the chat.
-        </p>
+        <p className="panel-callout">{t`Review the High Level Design, then approve it, or tell LarkCode what to change in the chat.`}</p>
       ) : null}
       {request && !specQuotesRequest(spec) ? (
         <>
-          <h3>Request</h3>
+          <h3>{t`Request`}</h3>
           <div className="markdown">
             <Markdown text={request} />
           </div>
@@ -39,7 +35,7 @@ export function SpecPanel() {
       {spec ? (
         <>
           <h3>
-            High Level Design <HelpTip label="What is the High Level Design?" text={HLD_HELP} />
+            {t`High Level Design`} <HelpTip label={t`What is the High Level Design?`} text={HLD_HELP} />
           </h3>
           <div className="markdown">
             <Markdown text={spec} />

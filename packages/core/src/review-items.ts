@@ -1,3 +1,4 @@
+import { t, textOf } from "@larkcode/i18n";
 import type { ModelProvider } from "@larkcode/providers";
 import {
   assertNever,
@@ -101,7 +102,7 @@ async function processItem(
     summary,
     confidence,
     category: "ambiguous",
-    question: `LarkCode thinks this is ${CATEGORY_NAMES[classified.category]}, but isn't sure. What is it?`,
+    question: t`LarkCode thinks this is ${textOf(CATEGORY_NAMES[classified.category])}, but isn't sure. What is it?`,
     guess: classified,
   };
 }
@@ -123,7 +124,7 @@ async function classifiedItem(
     case "bug": {
       const result = modelItem.fix
         ? await checkedFix(context, modelItem.fix.files, how)
-        : { proposal: null, problem: "The reconciler couldn't propose a safe fix." };
+        : { proposal: null, problem: t`The reconciler couldn't propose a safe fix.` };
       return {
         ...base,
         category: "bug",
@@ -160,13 +161,13 @@ async function checkedFix(
   const { git, editsSha, planChunk, config, options } = context;
   const sha = await git.commitFiles({ base: editsSha, files, message: `LarkCode: fix for chunk ${planChunk.id}` });
   const proposal = await toProposal(git, editsSha, sha);
-  if (!proposal) return { proposal: null, problem: "The proposed fix didn't change anything." };
+  if (!proposal) return { proposal: null, problem: t`The proposed fix didn't change anything.` };
   // A fix is offered on top of the user's code, so it gets the same line budget as a chunk.
   const changedLines = await git.changedLines(editsSha, sha);
   if (changedLines > config.budget.targetMax) {
     return {
       proposal: null,
-      problem: `The proposed fix changes ${changedLines} lines, over the budget of ${config.budget.targetMax}, so it isn't offered.`,
+      problem: t`The proposed fix changes ${changedLines} lines, over the budget of ${config.budget.targetMax}, so it isn't offered.`,
     };
   }
   options.onProgress?.({ type: "fix-checking", item: how.number });
@@ -174,7 +175,7 @@ async function checkedFix(
   if (!outcome.ok) {
     return {
       proposal: null,
-      problem: `LarkCode's proposed fix didn't build, so it isn't offered. ${describeFailure(outcome)}`,
+      problem: t`LarkCode's proposed fix didn't build, so it isn't offered. ${describeFailure(outcome)}`,
     };
   }
   return { proposal };
@@ -227,7 +228,7 @@ async function completion(
   const proposal = await toProposal(git, editsSha, sha);
   return proposal
     ? { proposal }
-    : { proposal: null, problem: "The chunk already looks complete; there is nothing to add." };
+    : { proposal: null, problem: t`The chunk already looks complete; there is nothing to add.` };
 }
 
 /** The proposal for commit `sha` on `editsSha`, or undefined when it changes nothing. */

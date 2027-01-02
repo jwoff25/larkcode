@@ -20,6 +20,7 @@
   "devDependencies": {
     "@larkcode/cli": "workspace:*",
     "@larkcode/core": "workspace:*",
+    "@larkcode/i18n": "workspace:*",
     "@larkcode/providers": "workspace:*",
     "@larkcode/rpc": "workspace:*",
     "@larkcode/schema": "workspace:*",

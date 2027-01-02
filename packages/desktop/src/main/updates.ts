@@ -3,6 +3,7 @@
  * tested; `index.ts` passes in the real updater and dialogs.
  */
 
+import { t } from "@larkcode/i18n";
 import { z } from "zod";
 
 const BuildInfoSchema = z.object({ isMacSigned: z.boolean().default(false) });
@@ -26,25 +27,25 @@ export function updatePolicy(options: {
   isMacSigned: boolean;
 }): UpdatePolicy {
   const { isPackaged, platform, env } = options;
-  if (!isPackaged) return { check: false, reason: "This is a development build; it doesn't update itself." };
+  if (!isPackaged) return { check: false, reason: t`This is a development build; it doesn't update itself.` };
   if (!options.hasUpdateFeed) {
-    return { check: false, reason: "This build wasn't made for a release channel, so it doesn't update itself." };
+    return { check: false, reason: t`This build wasn't made for a release channel, so it doesn't update itself.` };
   }
   if (env.LARKCODE_DISABLE_UPDATES === "1") {
-    return { check: false, reason: "Updates are switched off (LARKCODE_DISABLE_UPDATES=1)." };
+    return { check: false, reason: t`Updates are switched off (LARKCODE_DISABLE_UPDATES=1).` };
   }
   // macOS only replaces an app with one signed by the same developer.
   if (platform === "darwin" && !options.isMacSigned) {
     return {
       check: false,
-      reason: "This copy isn't signed by Apple, so it can't update itself. Download the latest version to update it.",
+      reason: t`This copy isn't signed by Apple, so it can't update itself. Download the latest version to update it.`,
     };
   }
   // On Linux only the AppImage replaces itself; a .deb is updated by installing the new package.
   if (platform === "linux" && !env.APPIMAGE) {
     return {
       check: false,
-      reason: "This copy was installed from a package. Install the new release's package to update it.",
+      reason: t`This copy was installed from a package. Install the new release's package to update it.`,
     };
   }
   return { check: true };
@@ -97,8 +98,8 @@ export function startUpdates(options: {
           asking = false;
         });
     });
-    updater.on("error", (error) => prompts.log(`Update failed: ${error.message}`));
-    updater.checkForUpdates().catch((err: unknown) => prompts.log(`Couldn't check for updates: ${messageOf(err)}`));
+    updater.on("error", (error) => prompts.log(t`Update failed: ${error.message}`));
+    updater.checkForUpdates().catch((err: unknown) => prompts.log(t`Couldn't check for updates: ${messageOf(err)}`));
   }
 
   return {
@@ -108,12 +109,12 @@ export function startUpdates(options: {
         const result = await updater.checkForUpdates();
         if (result?.isUpdateAvailable) {
           return prompts.inform(
-            `LarkCode ${result.updateInfo.version} is downloading. You'll be asked to restart when it's ready.`,
+            t`LarkCode ${result.updateInfo.version} is downloading. You'll be asked to restart when it's ready.`,
           );
         }
-        return prompts.inform(`LarkCode ${options.currentVersion} is the latest version.`);
+        return prompts.inform(t`LarkCode ${options.currentVersion} is the latest version.`);
       } catch (err) {
-        return prompts.inform(`Couldn't check for updates: ${messageOf(err)}`);
+        return prompts.inform(t`Couldn't check for updates: ${messageOf(err)}`);
       }
     },
   };

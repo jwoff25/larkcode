@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { type CodeFormatOptions, formatCode, guessLanguage, mayReformat, tidyCode } from "./code-format.js";
 import { type CodeToken, languageFromShebang } from "./highlight.js";

@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { LANGUAGES, type Language, msg, type TextTag, t, textOf, translator } from "@larkcode/i18n";
 import type { Message, MessageImage, ModelProvider } from "@larkcode/providers";
 import {
   type CheckCommands,
@@ -25,6 +26,7 @@ import {
   keepsLook,
   renderDesignSystem,
 } from "./design-system.js";
+import { conversationLanguage, isHeading } from "./document-language.js";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { aboutLanguages, taskLanguages } from "./language-guides.js";
@@ -488,13 +490,13 @@ export async function writeSpec(
   source: SpecSource,
   options: WriteSpecOptions,
 ): Promise<WriteSpecResult> {
-  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "write the spec");
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), t`write the spec`);
   const root = resolve(projectRoot);
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);
   const cursor = await store.readCursor();
-  if (source.kind === "request") requirePhase(cursor, ["SPEC", "SPEC_REVIEW"], "write a spec");
-  else requirePhase(cursor, ["SPEC_REVIEW"], "revise the spec");
+  if (source.kind === "request") requirePhase(cursor, ["SPEC", "SPEC_REVIEW"], t`write a spec`);
+  else requirePhase(cursor, ["SPEC_REVIEW"], t`revise the spec`);
   options.onStart?.();
 
   const git = new GitHelper(root, { signal: options.signal });
@@ -503,6 +505,7 @@ export async function writeSpec(
     git.listFiles().then((paths) => readProjectSnapshot(paths, workingTreeReader(root))),
   ]);
 
+  const language = conversationLanguage(config);
   const { timeoutMs: _timeoutMs, ...checks } = config.checks ?? {};
   let request: string;
   let revision: SpecPromptInput["revision"];
@@ -547,7 +550,7 @@ export async function writeSpec(
       : await askQuestions(plannerFor([]), { request, project }, { ...options, explorer });
 
   const planner = plannerFor(answers);
-  if (revision) narrate(`Revising the HLD with your feedback: “${clip(revision.feedback, 200)}”.`);
+  if (revision) narrate(t`Revising the HLD with your feedback: “${clip(revision.feedback, 200)}”.`);
   else if (answers.length > 0) narrate(answersNote(answers));
   // A task with a user interface gets the design skills while the planner designs it, not only afterwards.
   const designSkills = uiSkillsFor(
@@ -588,7 +591,7 @@ export async function writeSpec(
     options.quick ? undefined : mockProblems(draft),
   );
   if (problem) {
-    narrate(`The first draft isn't quite right: ${lowerFirst(problem)} I'm asking the planner to fix that.`);
+    narrate(t`The first draft isn't quite right: ${lowerFirst(problem)} I'm asking the planner to fix that.`);
     // One more try for the diagrams, the palette and the mocks; a spec without them is still worth reviewing, so keep the first
     // one if it fails.
     try {
@@ -620,7 +623,7 @@ export async function writeSpec(
   if (!options.quick) narrate(hldNote(draft));
   await Promise.all([
     store.writeText(HARNESS_FILES.request, `${request}\n`),
-    store.writeText(HARNESS_FILES.spec, renderSpec(draft, request, userWords(answers, revision))),
+    store.writeText(HARNESS_FILES.spec, renderSpec(draft, request, userWords(answers, revision, language), language)),
     writeSpecChecks(store, draft.checks),
     // The models that write the task get these skills in full (see `loadProjectGuidance`).
     store.writeActiveSkills({ active: draft.skills }),
@@ -662,7 +665,7 @@ async function withReviewedMocks(
   const issues = await reviewMocks(draft.mocks, { ...context, reviewer: planner });
   if (issues.length === 0) return draft;
   const listed = (found: readonly string[]) => found.map((issue) => `- ${issue}`).join("\n");
-  narrate(`I looked at the mocks in every view, and the planner is putting these right:\n${listed(issues)}`);
+  narrate(t`I looked at the mocks in every view, and the planner is putting these right:\n${listed(issues)}`);
   try {
     const fixed = await fix(
       `The mocks were opened in each of their views. This is wrong with them:\n${listed(issues)}\n` +
@@ -670,11 +673,11 @@ async function withReviewedMocks(
     );
     if (mockProblems(fixed) !== undefined) return draft;
     const left = await reviewMocks(fixed.mocks, context);
-    if (left.length > 0) narrate(`Still open in the mocks, so look at these before you approve:\n${listed(left)}`);
+    if (left.length > 0) narrate(t`Still open in the mocks, so look at these before you approve:\n${listed(left)}`);
     return fixed;
   } catch (err) {
     if (!(err instanceof LarkCodeError) || signal?.aborted) throw err;
-    narrate("The planner couldn't fix the mocks, so look at the points above before you approve.");
+    narrate(t`The planner couldn't fix the mocks, so look at the points above before you approve.`);
     return draft;
   }
 }
@@ -682,7 +685,10 @@ async function withReviewedMocks(
 /** The draft that `spec.md` was rendered from, or undefined when none was kept or the user has edited the file. */
 async function draftBehind(store: HarnessStore, spec: string, request: string): Promise<SpecDraft | undefined> {
   const draft = SpecDraftSchema.safeParse((await store.readDesignDrafts()).hld);
-  return draft.success && renderSpec(draft.data, request, userWordsIn(spec)) === spec ? draft.data : undefined;
+  if (!draft.success) return undefined;
+  const said = userWordsIn(spec);
+  const isRendered = LANGUAGES.some((language) => renderSpec(draft.data, request, said, language) === spec);
+  return isRendered ? draft.data : undefined;
 }
 
 /**
@@ -799,7 +805,7 @@ export function resolveSuggestedAnswer(answer: string, suggestions: readonly str
 }
 
 /** The heading over what the user said while the HLD was written. */
-const USER_WORDS_HEADING = "## What you asked for since";
+const USER_WORDS_HEADING = msg("## What you asked for since");
 
 /** Most of one answer or one round of feedback that is kept in the HLD. */
 const MAX_USER_WORDS_CHARS = 1_000;
@@ -809,20 +815,25 @@ const MAX_USER_WORDS_CHARS = 1_000;
  * questions and their feedback on the HLD. It stays in the HLD word for word, because everything after it (the LLD, the
  * chunks, the reviews) reads only that: an answer the planner took over loosely used to be lost there.
  */
-function userWords(answers: readonly QuestionAndAnswer[], revision: SpecPromptInput["revision"]): string[] {
+function userWords(
+  answers: readonly QuestionAndAnswer[],
+  revision: SpecPromptInput["revision"],
+  language: Language,
+): string[] {
+  const say = translator(language);
   return [
     ...(revision === undefined ? [] : userWordsIn(revision.spec)),
     ...answers
       .filter(({ answer }) => answer !== NO_ANSWER)
       .map(({ question, answer }) => `${clip(question, MAX_USER_WORDS_CHARS)} “${clip(answer, MAX_USER_WORDS_CHARS)}”`),
-    ...(revision === undefined ? [] : [`Feedback on the HLD: “${clip(revision.feedback, MAX_USER_WORDS_CHARS)}”`]),
+    ...(revision === undefined ? [] : [say`Feedback on the HLD: “${clip(revision.feedback, MAX_USER_WORDS_CHARS)}”`]),
   ];
 }
 
 /** The entries `userWords` left in an HLD, as they are there now: the user may have edited them. */
 function userWordsIn(spec: string): string[] {
   const lines = spec.split(/\r?\n/);
-  const start = lines.indexOf(USER_WORDS_HEADING);
+  const start = lines.findIndex((line) => isHeading(line, USER_WORDS_HEADING));
   if (start === -1) return [];
   const length = lines.slice(start + 1).findIndex((line) => line.startsWith("## "));
   return lines
@@ -830,8 +841,17 @@ function userWordsIn(spec: string): string[] {
     .flatMap((line) => (line.startsWith("- ") ? [line.slice(2)] : []));
 }
 
-/** Renders a High Level Design draft as the Markdown in `spec.md`, with what the user `said` besides the request. */
-export function renderSpec(draft: SpecDraft, request: string, said: readonly string[] = []): string {
+/**
+ * Renders a High Level Design draft as the Markdown in `spec.md`, with what the user `said` besides the request.
+ * The headings are in `language`, which the draft was written in.
+ */
+export function renderSpec(
+  draft: SpecDraft,
+  request: string,
+  said: readonly string[] = [],
+  language: Language = "en",
+): string {
+  const say = translator(language);
   const quoted = request
     .trim()
     .split("\n")
@@ -839,96 +859,107 @@ export function renderSpec(draft: SpecDraft, request: string, said: readonly str
     .join("\n");
   return [
     `# ${draft.title}`,
-    "_High Level Design (HLD)_",
-    `> **Request**\n>\n${quoted}`,
-    ...(said.length === 0 ? [] : [`${USER_WORDS_HEADING}\n\n${bullets(said)}`]),
-    `## Description\n\n${draft.description.trim()}`,
-    `## Background\n\n${draft.background.trim()}`,
-    `## Suggested tech stack\n\n${renderTechStack(draft)}`,
-    `## Requirements\n\n### User requirements\n\n${bullets(draft.userRequirements)}\n\n` +
-      `### Functional requirements\n\n${bullets(draft.functionalRequirements)}`,
-    ...renderDesign(draft),
-    renderArchitecture(draft.diagrams),
-    `## Risks\n\n${bullets(draft.risks.map((r) => `**${r.risk}** ${r.mitigation}`))}`,
-    `## Assumptions\n\n${bullets(draft.assumptions)}`,
-    `## Out of scope\n\n${bullets(draft.outOfScope)}`,
-    `## Checks\n\nThese run in a temporary copy of the project to check that every chunk builds. ` +
-      `Change them in LarkCode's settings (\`checks\` in \`config.json\`).\n\n${renderChecks(draft.checks)}`,
-    `## Decisions log\n\n${bullets(draft.decisions.map((d) => `**${d.decision}**: ${d.reason}`))}`,
+    `_${say`High Level Design (HLD)`}_`,
+    `> **${say`Request`}**\n>\n${quoted}`,
+    ...(said.length === 0 ? [] : [`${textOf(USER_WORDS_HEADING, language)}\n\n${bullets(said, say)}`]),
+    `${say`## Description`}\n\n${draft.description.trim()}`,
+    `${say`## Background`}\n\n${draft.background.trim()}`,
+    `${say`## Suggested tech stack`}\n\n${renderTechStack(draft, say)}`,
+    `${say`## Requirements`}\n\n${say`### User requirements`}\n\n${bullets(draft.userRequirements, say)}\n\n` +
+      `${say`### Functional requirements`}\n\n${bullets(draft.functionalRequirements, say)}`,
+    ...renderDesign(draft, language),
+    renderFigures(say`## Architecture`, draft.diagrams, language),
+    `${say`## Risks`}\n\n${bullets(
+      draft.risks.map((r) => `**${r.risk}** ${r.mitigation}`),
+      say,
+    )}`,
+    `${say`## Assumptions`}\n\n${bullets(draft.assumptions, say)}`,
+    `${say`## Out of scope`}\n\n${bullets(draft.outOfScope, say)}`,
+    `${say`## Checks`}\n\n${say`These run in a temporary copy of the project to check that every chunk builds. Change them in LarkCode's settings (\`checks\` in \`config.json\`).`}\n\n${renderChecks(draft.checks, say)}`,
+    `${say`## Decisions log`}\n\n${bullets(
+      draft.decisions.map((d) => `**${d.decision}**: ${d.reason}`),
+      say,
+    )}`,
     ...(draft.skills.length === 0
       ? []
-      : [`## Skills\n\nThe task follows these skills:\n\n${bullets(draft.skills.map((name) => `**${name}**`))}`]),
+      : [
+          `${say`## Skills`}\n\n${say`The task follows these skills:`}\n\n${bullets(
+            draft.skills.map((name) => `**${name}**`),
+            say,
+          )}`,
+        ]),
   ]
     .join("\n\n")
     .concat("\n");
 }
 
 /** The HLD's design direction with its design system and screen mocks, or nothing for work without a user interface. */
-function renderDesign(draft: SpecDraft): string[] {
+function renderDesign(draft: SpecDraft, language: Language): string[] {
   const parts = [
     draft.designDirection.trim(),
-    draft.designDirection.trim() === "" && draft.mocks.length === 0 ? "" : renderViews(draft.views),
-    ...(draft.designSystem === null ? [] : [renderDesignSystem(draft.designSystem)]),
-    renderMocks(draft.mocks),
+    draft.designDirection.trim() === "" && draft.mocks.length === 0 ? "" : renderViews(draft.views, language),
+    ...(draft.designSystem === null ? [] : [renderDesignSystem(draft.designSystem, language)]),
+    renderMocks(draft.mocks, language),
   ].filter((part) => part !== "");
-  return parts.length === 0 ? [] : [[DESIGN_DIRECTION_HEADING, ...parts].join("\n\n")];
+  return parts.length === 0 ? [] : [[textOf(DESIGN_DIRECTION_HEADING, language), ...parts].join("\n\n")];
 }
 
 /** Diagrams as numbered figures in ```mermaid blocks, under a heading. */
-export function renderFigures(heading: string, diagrams: readonly SpecDiagram[]): string {
-  if (diagrams.length === 0) return `${heading}\n\n_None._`;
+export function renderFigures(heading: string, diagrams: readonly SpecDiagram[], language: Language): string {
+  const say = translator(language);
+  if (diagrams.length === 0) return `${heading}\n\n_${say`None.`}_`;
   const figures = diagrams.map(
     (d, i) =>
-      `### Figure ${i + 1}: ${d.title}\n\n\`\`\`mermaid\n${d.mermaid.trim()}\n\`\`\`\n\n_${DIAGRAM_LABELS[d.kind]}._ ${d.caption}`,
+      `${say`### Figure ${i + 1}: ${d.title}`}\n\n\`\`\`mermaid\n${d.mermaid.trim()}\n\`\`\`\n\n_${textOf(DIAGRAM_LABELS[d.kind], language)}._ ${d.caption}`,
   );
   return [heading, ...figures].join("\n\n");
 }
 
-function renderArchitecture(diagrams: readonly SpecDiagram[]): string {
-  return renderFigures("## Architecture", diagrams);
+function renderTechStack(
+  { existingStack, techStack }: Pick<SpecDraft, "existingStack" | "techStack">,
+  say: TextTag,
+): string {
+  const table = techStack.length === 0 ? undefined : renderTechChoices(techStack, say);
+  if (existingStack === "") return table ?? `_${say`None.`}_`;
+  return `**${say`Already in the project, unchanged:`}** ${existingStack}\n\n${table ?? say`This work adds nothing to it.`}`;
 }
 
-function renderTechStack({ existingStack, techStack }: Pick<SpecDraft, "existingStack" | "techStack">): string {
-  const table = techStack.length === 0 ? undefined : renderTechChoices(techStack);
-  if (existingStack === "") return table ?? "_None._";
-  return `**Already in the project, unchanged:** ${existingStack}\n\n${table ?? "This work adds nothing to it."}`;
-}
-
-function renderTechChoices(stack: readonly TechChoice[]): string {
+function renderTechChoices(stack: readonly TechChoice[], say: TextTag): string {
   return [
-    "| Area | Choice | Why |",
+    say`| Area | Choice | Why |`,
     "| --- | --- | --- |",
     ...stack.map((t) => `| ${t.area} | ${t.choice} | ${t.reason} |`),
   ].join("\n");
 }
 
-const DIAGRAM_LABELS: Record<DiagramKind, string> = {
-  architecture: "Architecture",
-  sequence: "Sequence diagram",
-  activity: "Activity diagram",
-  state: "State diagram",
-  class: "Class diagram",
+const DIAGRAM_LABELS = {
+  architecture: msg("Architecture"),
+  sequence: msg("Sequence diagram"),
+  activity: msg("Activity diagram"),
+  state: msg("State diagram"),
+  class: msg("Class diagram"),
 };
 
-function renderChecks(checks: CheckCommands): string {
+function renderChecks(checks: CheckCommands, say: TextTag): string {
   const commands = (["setup", "build", "test"] as const).map((step) => {
     const command = checks[step];
-    return `- ${step}: ${command ? `\`${command.join(" ")}\`` : "not set"}`;
+    return `- ${step}: ${command ? `\`${command.join(" ")}\`` : say`not set`}`;
   });
   const { preview, pictures } = checks;
   if (pictures !== undefined) {
     commands.push(
-      `- pictures (each screen drawn to a PNG file for the design review, built with the first chunk that draws ` +
-        `one and extended with every screen): \`${pictures.join(" ")}\``,
+      say`- pictures (each screen drawn to a PNG file for the design review, built with the first chunk that draws one and extended with every screen): ${`\`${pictures.join(" ")}\``}`,
     );
   }
   if (preview === undefined) return commands.join("\n");
-  const opened = preview.command ? `\`${preview.command.join(" ")}\`, then \`${preview.url}\`` : `\`${preview.url}\``;
-  return [...commands, `- preview (screenshotted for the design review): ${opened}`].join("\n");
+  const opened = preview.command
+    ? say`${`\`${preview.command.join(" ")}\``}, then ${`\`${preview.url}\``}`
+    : `\`${preview.url}\``;
+  return [...commands, say`- preview (screenshotted for the design review): ${opened}`].join("\n");
 }
 
-function bullets(items: readonly string[]): string {
-  return items.length === 0 ? "_None._" : items.map((item) => `- ${item}`).join("\n");
+function bullets(items: readonly string[], say: TextTag): string {
+  return items.length === 0 ? `_${say`None.`}_` : items.map((item) => `- ${item}`).join("\n");
 }
 
 function formatAnswer({ question, answer }: QuestionAndAnswer): string {
@@ -938,14 +969,16 @@ function formatAnswer({ question, answer }: QuestionAndAnswer): string {
 /** The note that says what the HLD decided: its title, the stack it builds on or adds to, and its main decisions with why. */
 export function hldNote(draft: SpecDraft): string {
   const stack = draft.techStack.map((t) => t.choice).slice(0, 5);
-  const opening = `The HLD is ready: **${draft.title}**.${stack.length > 0 ? ` ${draft.existingStack === "" ? "It builds on" : "New in the tech stack:"} ${listText(stack)}.` : ""}`;
+  const choices = listText(stack);
+  const builtOn = draft.existingStack === "" ? t` It builds on ${choices}.` : t` New in the tech stack: ${choices}.`;
+  const opening = t`The HLD is ready: **${draft.title}**.` + (stack.length > 0 ? builtOn : "");
   const decisions = draft.decisions.slice(0, 3).map((d) => `- ${d.decision}: ${lowerFirst(d.reason)}`);
-  return decisions.length === 0 ? opening : `${opening}\n\nThe main decisions:\n${decisions.join("\n")}`;
+  return decisions.length === 0 ? opening : `${opening}\n\n${t`The main decisions:`}\n${decisions.join("\n")}`;
 }
 
 /** "a", "a and b", "a, b and c". */
 function listText(items: readonly string[]): string {
-  return items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+  return items.length <= 1 ? items.join("") : t`${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
 /** `text` starting with a lower-case letter, unless it starts with an acronym or a name in capitals. */
@@ -961,12 +994,12 @@ export function answersNote(answers: readonly QuestionAndAnswer[]): string {
   const given = answers.filter((a) => a.answer !== NO_ANSWER).map((a) => `- ${clip(a.answer, 160)}`);
   const left = answers.filter((a) => a.answer === NO_ANSWER).map((a) => `- ${clip(a.question, 160)}`);
   const parts: string[] = [];
-  if (given.length > 0) parts.push(`Got it, going with:\n${given.join("\n")}`);
+  if (given.length > 0) parts.push(`${t`Got it, going with:`}\n${given.join("\n")}`);
   if (left.length > 0)
     parts.push(
-      `You left ${left.length === 1 ? "this" : "these"} to me, so I'll decide and note it as an assumption:\n${left.join("\n")}`,
+      `${t`You left ${left.length === 1 ? "this" : "these"} to me, so I'll decide and note it as an assumption:`}\n${left.join("\n")}`,
     );
-  parts.push("Writing the HLD now: the design, the tech stack, the risks and the checks it will run.");
+  parts.push(t`Writing the HLD now: the design, the tech stack, the risks and the checks it will run.`);
   return parts.join("\n\n");
 }
 

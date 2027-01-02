@@ -1,4 +1,5 @@
 import { readdir } from "node:fs/promises";
+import { t } from "@larkcode/i18n";
 import {
   type ChunkId,
   ChunkIdSchema,
@@ -126,10 +127,10 @@ async function checkLog(store: HarnessStore, problems: HarnessProblem[]): Promis
   const bad = parseLogLines(text).filter((line) => !line.ok && !line.isCutShort);
   const first = bad[0];
   if (!first || first.ok) return;
-  const more = bad.length > 1 ? ` (and ${bad.length - 1} more bad line${bad.length > 2 ? "s" : ""})` : "";
+  const more = bad.length > 1 ? t` (and ${bad.length - 1} more bad line${bad.length > 2 ? "s" : ""})` : "";
   problems.push({
     file: HARNESS_FILES.log,
-    message: `line ${first.number} is invalid${more}: ${first.error}`,
+    message: t`line ${first.number} is invalid${more}: ${first.error}`,
     repair: "drop-bad-lines",
   });
 }
@@ -145,7 +146,7 @@ async function checkCursor(
   if (cursor.chunkId === null) return [];
   if (!plan.chunks.some((chunk) => chunk.id === cursor.chunkId)) {
     return [
-      { file: cursorFile, message: `points at chunk ${cursor.chunkId}, which isn't in plan.json`, repair: "restore" },
+      { file: cursorFile, message: t`points at chunk ${cursor.chunkId}, which isn't in plan.json`, repair: "restore" },
     ];
   }
   const id = cursor.chunkId;
@@ -153,19 +154,19 @@ async function checkCursor(
   const problems: HarnessProblem[] = [];
   const chunkFile = chunkPath(id, "chunk.json");
   if (PRESENTED_PHASES.includes(cursor.phase) && !isReported(chunkFile) && !(await store.has(chunkFile))) {
-    problems.push({ file: chunkFile, message: `is missing, but chunk ${id} is presented`, repair: "restore" });
+    problems.push({ file: chunkFile, message: t`is missing, but chunk ${id} is presented`, repair: "restore" });
   }
   const reviewFile = chunkPath(id, "review.json");
   if (cursor.phase === "RECONCILE" && !isReported(reviewFile) && !(await store.has(reviewFile))) {
     problems.push({
       file: reviewFile,
-      message: "is missing: LarkCode stopped while it reviewed your edits",
+      message: t`is missing: LarkCode stopped while it reviewed your edits`,
       repair: "back-to-decision",
     });
   }
   if (REPLAN_PHASES.includes(cursor.phase) && !isReported(HARNESS_FILES.replan)) {
     if (!(await store.has(HARNESS_FILES.replan))) {
-      problems.push({ file: HARNESS_FILES.replan, message: "is missing during a re-plan", repair: "restore" });
+      problems.push({ file: HARNESS_FILES.replan, message: t`is missing during a re-plan`, repair: "restore" });
     }
   }
   return problems;

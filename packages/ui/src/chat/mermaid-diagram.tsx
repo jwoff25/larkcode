@@ -1,5 +1,7 @@
+import { t } from "@larkcode/i18n";
 import { useEffect, useState } from "react";
 import { useColorScheme } from "../color-scheme.js";
+import { rich } from "../rich.js";
 import { renderMermaidSvg, svgDataUrl } from "./mermaid-render.js";
 
 type DiagramState = { status: "drawing" } | { status: "drawn"; url: string } | { status: "failed"; message: string };
@@ -37,11 +39,11 @@ export function MermaidDiagram({ source }: { source: string }) {
     };
   }, [source, scheme]);
 
-  const label = `${diagramType(source)} diagram`;
+  const label = t`${diagramType(source)} diagram`;
   if (state.status === "failed") {
     return (
       <div className="md-diagram md-diagram-failed">
-        <p className="md-diagram-error">This diagram couldn't be drawn, so its source is shown. {state.message}</p>
+        <p className="md-diagram-error">{rich`This diagram couldn't be drawn, so its source is shown. ${state.message}`}</p>
         <pre className="md-code">{source}</pre>
       </div>
     );
@@ -53,10 +55,10 @@ export function MermaidDiagram({ source }: { source: string }) {
           <img className="md-diagram-image" src={state.url} alt={label} />
         </div>
       ) : (
-        <p className="md-diagram-drawing">Drawing the {label}…</p>
+        <p className="md-diagram-drawing">{rich`Drawing the ${label}…`}</p>
       )}
       <details className="md-diagram-source">
-        <summary>Diagram source</summary>
+        <summary>{t`Diagram source`}</summary>
         <pre className="md-code">{source}</pre>
       </details>
     </figure>

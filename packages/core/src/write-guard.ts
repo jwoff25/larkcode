@@ -1,5 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { t } from "@larkcode/i18n";
 import type { Cursor, Phase } from "@larkcode/schema";
 import { budgetedLines, chunkLineLimit } from "./chunk-plan.js";
 import { currentChunk } from "./chunk-state.js";
@@ -71,20 +72,18 @@ export async function checkWrite(root: string, write: ProposedWrite): Promise<Wr
   const store = new HarnessStore(realRoot);
   const stateFile = await pathBelow(await realpathOfNearest(store.dir), write.path);
   if (stateFile !== undefined) {
-    if (await isReadOnly(store)) return { allowed: false, reason: readOnlyMessage(`edit ${stateFile}`) };
+    if (await isReadOnly(store)) return { allowed: false, reason: readOnlyMessage(t`edit ${stateFile}`) };
     return harnessFileDecision(store, stateFile, (await store.readCursor()).phase);
   }
   const path = await pathBelow(realRoot, write.path);
   if (path === undefined) return { allowed: true };
-  if (await isReadOnly(store)) return { allowed: false, reason: readOnlyMessage(`edit ${path}`) };
+  if (await isReadOnly(store)) return { allowed: false, reason: readOnlyMessage(t`edit ${path}`) };
   const cursor = await store.readCursor();
   if (cursor.phase === "DONE") return { allowed: true };
   if (!CHUNK_EDIT_PHASES.includes(cursor.phase)) {
     return {
       allowed: false,
-      reason:
-        `No chunk is open for editing: the LarkCode session is at ${cursor.phase}. LarkCode writes the code itself, ` +
-        `one chunk at a time, so don't write project files ahead of it. ${nextStepHint(cursor.phase)}`,
+      reason: t`No chunk is open for editing: the LarkCode session is at ${cursor.phase}. LarkCode writes the code itself, one chunk at a time, so don't write project files ahead of it. ${nextStepHint(cursor.phase)}`,
     };
   }
   return await chunkEditDecision(realRoot, store, cursor, { path, content: write.content });
@@ -96,10 +95,7 @@ function harnessFileDecision(store: HarnessStore, file: string, phase: Phase): W
   if (file === HARNESS_FILES.spec && phase === "SPEC_REVIEW") return { allowed: true };
   return {
     allowed: false,
-    reason:
-      `${file} is LarkCode's own state and changes only through larkcode commands (run "larkcode status" to see ` +
-      `what to do next). You may edit ${store.path(HARNESS_FILES.conventions)} at any time, and ` +
-      `${store.path(HARNESS_FILES.spec)} while the spec is being reviewed.`,
+    reason: t`${file} is LarkCode's own state and changes only through larkcode commands (run "larkcode status" to see what to do next). You may edit ${store.path(HARNESS_FILES.conventions)} at any time, and ${store.path(HARNESS_FILES.spec)} while the spec is being reviewed.`,
   };
 }
 
@@ -113,13 +109,11 @@ async function chunkEditDecision(
   const { planChunk } = currentChunk(plan, cursor);
   const chunk = await store.readChunk(planChunk.id);
   const files = [...new Set([...planChunk.files, ...chunk.changes.map((change) => change.file)])];
-  const label = `the current chunk ("${planChunk.title}")`;
+  const label = t`the current chunk ("${planChunk.title}")`;
   if (!files.includes(write.path)) {
     return {
       allowed: false,
-      reason:
-        `${write.path} isn't part of ${label}, which changes only ${files.join(", ")}. Keep edits to the current ` +
-        'chunk\'s files; later chunks will add the rest. Run "larkcode status" to see where the session is.',
+      reason: t`${write.path} isn't part of ${label}, which changes only ${files.join(", ")}. Keep edits to the current chunk's files; later chunks will add the rest. Run "larkcode status" to see where the session is.`,
     };
   }
   if (write.content === undefined) return { allowed: true };
@@ -138,11 +132,7 @@ async function chunkEditDecision(
   if (after <= limit || after <= before) return { allowed: true };
   return {
     allowed: false,
-    reason:
-      `This edit would make ${after} changed lines on top of ${label} as LarkCode presented it, over the chunk ` +
-      `budget of ${limit}. Make a smaller change. For a bigger change of direction, edit the files yourself and ` +
-      'run "larkcode approve" (LarkCode reviews the edits and updates the plan), or "larkcode reject" for a ' +
-      "different approach.",
+    reason: t`This edit would make ${after} changed lines on top of ${label} as LarkCode presented it, over the chunk budget of ${limit}. Make a smaller change. For a bigger change of direction, edit the files yourself and run "larkcode approve" (LarkCode reviews the edits and updates the plan), or "larkcode reject" for a different approach.`,
   };
 }
 

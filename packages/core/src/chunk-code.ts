@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { ModelProvider } from "@larkcode/providers";
 import { type Budget, fileKind, isTestFile, type PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
@@ -364,9 +365,7 @@ export async function rewriteChunk(context: RewriteChunkContext): Promise<string
     rounds: MAX_CHUNK_CODE_ROUNDS,
     supportCheck: "off",
     failure: (failures) =>
-      `Chunk ${input.chunk.id} couldn't be rewritten to fit your changes after ${MAX_CHUNK_CODE_ROUNDS} attempts:\n` +
-      `${failures.map((i) => `  - ${i}`).join("\n")}\n` +
-      `Run "larkcode next" to try again, or "larkcode back" to return to the previous chunk.`,
+      t`Chunk ${input.chunk.id} couldn't be rewritten to fit your changes after ${MAX_CHUNK_CODE_ROUNDS} attempts:\n${failures.map((i) => `  - ${i}`).join("\n")}\nRun "larkcode next" to try again, or "larkcode back" to return to the previous chunk.`,
   });
 }
 
@@ -515,7 +514,7 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
       break;
     }
     if (problems !== undefined && diagnosis === undefined && value.diagnosis) {
-      narrate(`The chunker's diagnosis: ${value.diagnosis}`);
+      narrate(t`The chunker's diagnosis: ${value.diagnosis}`);
     }
     const missingFiles = await missingChatFileIssues(git.cwd, value.files);
     if (missingFiles.length > 0 && round < rounds) {
@@ -561,8 +560,7 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
       const outdated = await outdatedAddedDependencies(changed, context.latestVersion);
       if (outdated.length > 0) {
         narrate(
-          `This chunk adds older releases than the current ones: ${outdatedList(outdated)}. ` +
-            "I'm asking the chunker to start on the current versions instead.",
+          t`This chunk adds older releases than the current ones: ${outdatedList(outdated)}. I'm asking the chunker to start on the current versions instead.`,
         );
         problems = { previous: value, issues: [outdatedDependencyIssue(outdated), ...undeclared] };
         needsDiagnosis = false;
@@ -578,8 +576,7 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
       const again = await worktree.runAgain(sha, steps);
       if (again.ok) {
         narrate(
-          `The checks crashed inside ${firstCrash.name} the first time but passed when run again, so that was a ` +
-            "flaky failure in the package, not this chunk's code.",
+          t`The checks crashed inside ${firstCrash.name} the first time but passed when run again, so that was a flaky failure in the package, not this chunk's code.`,
         );
       }
       outcome = again;
@@ -600,8 +597,7 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
     if (preExisting?.step === "setup" && !hasAskedForSetupFix && round < rounds) {
       hasAskedForSetupFix = true;
       narrate(
-        `${failureSummary(preExisting)}. It failed before this chunk too, so nothing could be built or tested. ` +
-          "I'm asking the chunker to fix the dependencies as part of this chunk.",
+        t`${failureSummary(preExisting)}. It failed before this chunk too, so nothing could be built or tested. I'm asking the chunker to fix the dependencies as part of this chunk.`,
       );
       problems = { previous: value, issues: [setupFixRequest(preExisting), ...undeclared] };
       needsDiagnosis = true;
@@ -655,7 +651,7 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
       const names = builtWithUnused.unused.map((u) => u.name).join(", ");
       onProgress({
         type: "chunk-unused-support",
-        message: `This chunk adds ${names} before any of its code uses ${builtWithUnused.unused.length === 1 ? "it" : "them"}; LarkCode kept it because it builds.`,
+        message: t`This chunk adds ${names} before any of its code uses ${builtWithUnused.unused.length === 1 ? "it" : "them"}; LarkCode kept it because it builds.`,
       });
     }
     if (builtWithUnused.unwired.length > 0) {
@@ -670,11 +666,11 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
       type: "chunk-unchecked",
       message:
         (stopped === undefined
-          ? `This chunk still fails its checks after ${rounds === 1 ? "one attempt" : `${rounds} attempts`}, so `
-          : `${stopped}\nSo `) +
-        "LarkCode is showing the attempt that got furthest instead of stopping. " +
+          ? t`This chunk still fails its checks after ${rounds === 1 ? t`one attempt` : t`${rounds} attempts`}, so `
+          : t`${stopped}\nSo `) +
+        t`LarkCode is showing the attempt that got furthest instead of stopping. ` +
         (stopped === undefined ? `${error}. ` : "") +
-        "Ask in the chat to fix it (it can read the error and the project), or reject the chunk and say what's wrong.",
+        t`Ask in the chat to fix it (it can read the error and the project), or reject the chunk and say what's wrong.`,
     });
     return { sha: furthest.sha, output: furthest.output, isFailing: true };
   }
@@ -746,12 +742,10 @@ function setupFixRequest(failed: FailedCheck): string {
 /** Says that a check already failed the same way before the chunk; nothing when `failed` is undefined. */
 export function reportPreExisting(failed: FailedCheck | undefined, onProgress: (event: ChunkCodeEvent) => void): void {
   if (failed === undefined) return;
-  const what = failed.step === "test" ? "The tests" : failed.step === "build" ? "The build" : "Setup";
+  const what = failed.step === "test" ? t`The tests` : failed.step === "build" ? t`The build` : t`Setup`;
   onProgress({
     type: "chunk-preexisting-failure",
-    message:
-      `${what} already failed the same way before this chunk, so LarkCode didn't count it against the chunk. ` +
-      `${failureSummary(failed)}`,
+    message: t`${what} already failed the same way before this chunk, so LarkCode didn't count it against the chunk. ${failureSummary(failed)}`,
   });
 }
 
@@ -780,23 +774,23 @@ export function retryNote(
   const problems: string[] = [];
   if (undeclared.length > 0)
     problems.push(
-      `it uses ${quotedList(undeclared)} without adding ${undeclared.length === 1 ? "it" : "them"} to the dependencies`,
+      t`it uses ${quotedList(undeclared)} without adding ${undeclared.length === 1 ? "it" : "them"} to the dependencies`,
     );
   if (!outcome.ok && preExisting === undefined) problems.push(`${smokeProblem(outcome)} (${failureSummary(outcome)})`);
   else if (problems.length === 0) {
     if (unused.length > 0)
       problems.push(
-        `it adds ${quotedList(unused.map((u) => u.name))} before anything uses ${unused.length === 1 ? "it" : "them"}`,
+        t`it adds ${quotedList(unused.map((u) => u.name))} before anything uses ${unused.length === 1 ? "it" : "them"}`,
       );
     if (unwired.length > 0)
       problems.push(
-        `nothing in the program uses ${quotedList(unwired)} yet, so you couldn't try ${unwired.length === 1 ? "it" : "them"}`,
+        t`nothing in the program uses ${quotedList(unwired)} yet, so you couldn't try ${unwired.length === 1 ? "it" : "them"}`,
       );
   }
-  return `Attempt ${round} at this chunk isn't right yet: ${problems.join(", and ")}. I'm sending it back to the chunker with the details.`;
+  return t`Attempt ${round} at this chunk isn't right yet: ${problems.join(t`, and `)}. I'm sending it back to the chunker with the details.`;
 }
 
 function quotedList(names: readonly string[]): string {
   const quoted = names.map((name) => `\`${name}\``);
-  return quoted.length <= 1 ? quoted.join("") : `${quoted.slice(0, -1).join(", ")} and ${quoted.at(-1)}`;
+  return quoted.length <= 1 ? quoted.join("") : t`${quoted.slice(0, -1).join(", ")} and ${quoted.at(-1)}`;
 }

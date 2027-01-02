@@ -10,6 +10,7 @@ import {
   parseRepoRef,
   type UserKeyStore,
 } from "@larkcode/core";
+import { t } from "@larkcode/i18n";
 import type { ChatContextView, GitHubStatusView, MethodHandlers } from "@larkcode/rpc";
 import type { ApiKeyStore } from "./api-key-store.js";
 import { modelEnv } from "./app-settings.js";
@@ -91,7 +92,7 @@ export function createGitHubHandlers(
 
   const root = (): string => {
     const projectRoot = options.projectRoot();
-    if (projectRoot === undefined) throw new LarkCodeError("Open a project first.");
+    if (projectRoot === undefined) throw new LarkCodeError(t`Open a project first.`);
     return resolve(projectRoot);
   };
   const scope = () => ({ kind: "project", projectRoot: root() }) as const;

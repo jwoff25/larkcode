@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import { BirdLogo } from "./bird-logo.js";
 import { useSessionContext } from "./session-context.js";
 
@@ -9,18 +10,19 @@ export function StartScreen({ onOpenApiKeys }: { onOpenApiKeys: () => void }) {
     <main className="start">
       <div className="brand">
         <BirdLogo size={72} />
-        <h1>LarkCode</h1>
+        <h1>{t`LarkCode`}</h1>
       </div>
-      <p className="muted">Build software with an AI that teaches.</p>
-      <button type="button" className="primary" disabled={isBusy} onClick={() => void controls.chooseProject()}>
-        Open a project folder…
-      </button>
-      <button type="button" onClick={onOpenApiKeys}>
-        API keys…
-      </button>
+      <p className="muted">{t`Build software with an AI that teaches.`}</p>
+      <button
+        type="button"
+        className="primary"
+        disabled={isBusy}
+        onClick={() => void controls.chooseProject()}
+      >{t`Open a project folder…`}</button>
+      <button type="button" onClick={onOpenApiKeys}>{t`API keys…`}</button>
       {state.recentProjects.length > 0 ? (
         <section aria-labelledby="recent-heading">
-          <h2 id="recent-heading">Recent projects</h2>
+          <h2 id="recent-heading">{t`Recent projects`}</h2>
           <ul className="recent">
             {state.recentProjects.map((project) => (
               <li key={project.path}>

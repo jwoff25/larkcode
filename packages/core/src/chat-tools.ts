@@ -1,5 +1,6 @@
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
+import { t } from "@larkcode/i18n";
 import { type MessageImage, ProviderRequestError } from "@larkcode/providers";
 import { formatBytes, MAX_IMAGE_ATTACHMENT_BYTES, sniffAttachment } from "@larkcode/schema";
 import { z } from "zod";
@@ -308,7 +309,7 @@ export async function runChatTool(
     return {
       call,
       status: "denied",
-      output: "Not allowed: explain mode changes nothing, so it can't write to GitHub.",
+      output: t`Not allowed: explain mode changes nothing, so it can't write to GitHub.`,
     };
   }
   const request: ToolRequest = github
@@ -320,27 +321,27 @@ export async function runChatTool(
       }
     : await localRequest(call, context);
   const label =
-    call.tool === "app" ? "look at your running app and the Terminal panel" : describeRequest(request, context);
+    call.tool === "app" ? t`look at your running app and the Terminal panel` : describeRequest(request, context);
   const permissions = await options.permissions.forProject(context.projectRoot);
   let decision = decidePermission(request, permissions, context);
   let leftOut: string[] = [];
   if (request.tool === "run" && decision.decision === "allow" && decision.rule === undefined) {
     const reach = await searchReach(request, readableFolders(permissions, context), options.signal);
     if (reach?.leavesFolders && permissions.commandApproval !== "all") {
-      decision = { decision: "ask", reason: "It may follow links out of the project and the extra folders" };
+      decision = { decision: "ask", reason: t`It may follow links out of the project and the extra folders` };
     } else leftOut = reach?.envFiles ?? [];
   }
   if (decision.decision === "deny") {
-    step(`Not allowed to ${label}`);
-    return { call, status: "denied", output: `Not allowed: ${decision.reason}.` };
+    step(t`Not allowed to ${label}`);
+    return { call, status: "denied", output: t`Not allowed: ${decision.reason}.` };
   }
   if (decision.decision === "ask") {
     if (!options.ask) {
-      step(`Not allowed to ${label}`);
+      step(t`Not allowed to ${label}`);
       return {
         call,
         status: "denied",
-        output: "Not allowed: this needs the user's permission, and they can't be asked here.",
+        output: t`Not allowed: this needs the user's permission, and they can't be asked here.`,
       };
     }
     const always = alwaysAllowChoices(request, permissions, context);
@@ -351,9 +352,9 @@ export async function runChatTool(
       always,
     });
     if (answer.kind === "deny") {
-      step(`You didn't allow LarkCode to ${label}`);
-      const note = answer.note ? ` They said: ${answer.note}` : "";
-      return { call, status: "denied", output: `The user didn't allow this.${note}` };
+      step(t`You didn't allow LarkCode to ${label}`);
+      const note = answer.note ? t` They said: ${answer.note}` : "";
+      return { call, status: "denied", output: t`The user didn't allow this.${note}` };
     }
     if (answer.kind === "always") {
       const scope = { kind: "project", projectRoot: context.projectRoot } as const;
@@ -413,7 +414,7 @@ async function runGitHub(action: GitHubAction, options: ChatToolsOptions): Promi
   const token = githubToken(options.env);
   if (action.access === "write" && token === undefined) {
     throw new LarkCodeError(
-      "No GitHub token is connected, so LarkCode can't write to GitHub. Connect one in GitHub settings.",
+      t`No GitHub token is connected, so LarkCode can't write to GitHub. Connect one in GitHub settings.`,
     );
   }
   const client = new GitHubClient({
@@ -464,9 +465,9 @@ function changesProject(request: ToolRequest, context: PermissionContext): boole
 
 /** A request in words, with paths under the home folder shortened to `~`: "run `ls -la` in `~/notes`". */
 export function describeRequest(request: ToolRequest, context: PermissionContext): string {
-  if (request.tool === "read") return `read \`${displayPath(request.path, context)}\``;
-  if (request.tool === "github") return `${request.summary} in ${request.repository} on GitHub`;
-  return `run \`${request.command.join(" ")}\` in \`${displayPath(request.cwd, context)}\``;
+  if (request.tool === "read") return t`read \`${displayPath(request.path, context)}\``;
+  if (request.tool === "github") return t`${request.summary} in ${request.repository} on GitHub`;
+  return t`run \`${request.command.join(" ")}\` in \`${displayPath(request.cwd, context)}\``;
 }
 
 /** `path` relative to the project when inside it, else with the home folder shortened to `~`. */
@@ -494,7 +495,7 @@ async function readForChat(path: string): Promise<Pick<ChatToolResult, "output" 
   try {
     info = await stat(path);
   } catch (err) {
-    if (hasErrorCode(err, "ENOENT")) throw new LarkCodeError(`${path} doesn't exist.`, { cause: err });
+    if (hasErrorCode(err, "ENOENT")) throw new LarkCodeError(t`${path} doesn't exist.`, { cause: err });
     throw err;
   }
   if (info.isDirectory()) {
@@ -527,7 +528,8 @@ async function runForChat(root: string, request: CommandRun, options: ChatToolsO
     if (hasErrorCode(err, "ENOENT")) return undefined;
     throw err;
   });
-  if (!folder?.isDirectory()) throw new LarkCodeError(`${request.cwd} isn't a folder, so the command can't run there.`);
+  if (!folder?.isDirectory())
+    throw new LarkCodeError(t`${request.cwd} isn't a folder, so the command can't run there.`);
   const envFiles = await envFilesNear(root, request);
   const isLook = READ_ONLY_COMMANDS.includes(request.command[0] ?? "");
   const limits = options.commandLimits ?? (isLook ? CHAT_LOOK_LIMITS : CHAT_COMMAND_LIMITS);
@@ -586,7 +588,7 @@ function showProgress(
     const last = lines.findLast((line) => line.trim() !== "")?.trim();
     reportActivity({
       key,
-      message: `Running \`${name}\` for ${formatDuration(total)}${last ? `: ${cutLine(last)}` : "..."}`,
+      message: t`Running \`${name}\` for ${formatDuration(total)}${last ? `: ${cutLine(last)}` : "..."}`,
     });
   }, 1_000);
   return {
@@ -598,7 +600,7 @@ function showProgress(
     stop: () => {
       clearInterval(timer);
       if (!isShown) return;
-      reportActivity({ key, message: `\`${name}\` ran for ${formatDuration(elapsed().total)}`, done: true });
+      reportActivity({ key, message: t`\`${name}\` ran for ${formatDuration(elapsed().total)}`, done: true });
     },
   };
 }

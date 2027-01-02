@@ -1,3 +1,4 @@
+import { type Message, msg, t, textOf } from "@larkcode/i18n";
 import type { HarnessView, MenuCommand } from "@larkcode/rpc";
 import type { ChatMode } from "@larkcode/schema";
 import { chunkDecision, guideFor, isActionBlocked, offeredActions, type SessionActionId } from "../phase-actions.js";
@@ -20,9 +21,9 @@ export interface SlashCommand {
   name: string;
   /** Other names it goes by. */
   aliases: readonly string[];
-  description: string;
+  description: Message;
   /** What may be typed after the name, if anything; without it, a message that goes on is an ordinary message. */
-  argument?: string;
+  argument?: Message;
   effect: SlashEffect;
 }
 
@@ -31,54 +32,64 @@ export type SlashInput = { command: SlashCommand; argument: string } | { problem
 
 const command = (
   name: string,
-  description: string,
+  description: Message,
   effect: SlashEffect,
-  { aliases = [], argument }: { aliases?: readonly string[]; argument?: string } = {},
+  { aliases = [], argument }: { aliases?: readonly string[]; argument?: Message } = {},
 ): SlashCommand => ({ name, aliases, description, effect, ...(argument ? { argument } : {}) });
 
 /** Every command, in the order the menu lists them. */
 const COMMANDS: readonly SlashCommand[] = [
   command(
     "compact",
-    "Summarize the conversation to free up context",
+    msg("Summarize the conversation to free up context"),
     { type: "chat", command: "compact" },
-    { argument: "what to keep" },
+    { argument: msg("what to keep") },
   ),
-  command("clear", "Start a fresh conversation and keep the task", { type: "chat", command: "clear" }),
-  command("context", "Show how full the context window is", { type: "context" }),
-  command("code", "Switch to Code mode", { type: "mode", mode: "code" }, { argument: "message" }),
-  command("plan", "Switch to Plan mode", { type: "mode", mode: "plan" }, { argument: "message" }),
-  command("explain", "Switch to Explain mode (read-only)", { type: "mode", mode: "explain" }, { argument: "message" }),
-  command("approve", "Approve what is waiting for you", { type: "action", id: "approve" }),
-  command("reject", "Reject it", { type: "action", id: "reject" }, { argument: "reason" }),
-  command("next", "Go on to the next chunk", { type: "action", id: "next" }),
-  command("back", "Go back a step", { type: "action", id: "back" }),
+  command("clear", msg("Start a fresh conversation and keep the task"), { type: "chat", command: "clear" }),
+  command("context", msg("Show how full the context window is"), { type: "context" }),
+  command("code", msg("Switch to Code mode"), { type: "mode", mode: "code" }, { argument: msg("message") }),
+  command("plan", msg("Switch to Plan mode"), { type: "mode", mode: "plan" }, { argument: msg("message") }),
+  command(
+    "explain",
+    msg("Switch to Explain mode (read-only)"),
+    { type: "mode", mode: "explain" },
+    { argument: msg("message") },
+  ),
+  command("approve", msg("Approve what is waiting for you"), { type: "action", id: "approve" }),
+  command("reject", msg("Reject it"), { type: "action", id: "reject" }, { argument: msg("reason") }),
+  command("next", msg("Go on to the next chunk"), { type: "action", id: "next" }),
+  command("back", msg("Go back a step"), { type: "action", id: "back" }),
   command(
     "reexplain",
-    "Explain the chunk again, another way",
+    msg("Explain the chunk again, another way"),
     { type: "action", id: "reexplain" },
-    { argument: "what to focus on" },
+    { argument: msg("what to focus on") },
   ),
-  command("quiz", "Take the quiz on this chunk", { type: "action", id: "startQuiz" }),
-  command("skip-quiz", "Skip the quiz", { type: "action", id: "skipQuiz" }),
-  command("tests", "Get manual tests for this chunk", { type: "action", id: "startManualTests" }),
-  command("skip-tests", "Skip the manual tests", { type: "action", id: "skipManualTests" }),
-  command("write-lld", "Write the LLD", { type: "action", id: "plan" }, { aliases: ["lld"] }),
-  command("update-lld", "Update the rest of the LLD", { type: "action", id: "replan" }),
-  command("new", "Start a new task (asks first)", { type: "start-over", target: "fresh" }, { aliases: ["restart"] }),
-  command("restart-hld", "Start fresh from the HLD (asks first)", { type: "start-over", target: "spec" }),
-  command("restart-lld", "Start fresh from the LLD (asks first)", { type: "start-over", target: "plan" }),
-  command("stop", "Stop what LarkCode is doing", { type: "stop" }, { aliases: ["cancel"] }),
+  command("quiz", msg("Take the quiz on this chunk"), { type: "action", id: "startQuiz" }),
+  command("skip-quiz", msg("Skip the quiz"), { type: "action", id: "skipQuiz" }),
+  command("tests", msg("Get manual tests for this chunk"), { type: "action", id: "startManualTests" }),
+  command("skip-tests", msg("Skip the manual tests"), { type: "action", id: "skipManualTests" }),
+  command("write-lld", msg("Write the LLD"), { type: "action", id: "plan" }, { aliases: ["lld"] }),
+  command("update-lld", msg("Update the rest of the LLD"), { type: "action", id: "replan" }),
+  command(
+    "new",
+    msg("Start a new task (asks first)"),
+    { type: "start-over", target: "fresh" },
+    { aliases: ["restart"] },
+  ),
+  command("restart-hld", msg("Start fresh from the HLD (asks first)"), { type: "start-over", target: "spec" }),
+  command("restart-lld", msg("Start fresh from the LLD (asks first)"), { type: "start-over", target: "plan" }),
+  command("stop", msg("Stop what LarkCode is doing"), { type: "stop" }, { aliases: ["cancel"] }),
   command(
     "settings",
-    "Open Settings: models, checks and token use",
+    msg("Open Settings: models, checks and token use"),
     { type: "open", command: "settings" },
     { aliases: ["model", "models", "config", "usage"] },
   ),
-  command("keys", "Open API keys", { type: "open", command: "apiKeys" }, { aliases: ["login"] }),
-  command("github", "Connect GitHub", { type: "open", command: "github" }),
-  command("terminal", "Show or hide the terminal", { type: "open", command: "toggleTerminal" }),
-  command("help", "List the commands", { type: "help" }),
+  command("keys", msg("Open API keys"), { type: "open", command: "apiKeys" }, { aliases: ["login"] }),
+  command("github", msg("Connect GitHub"), { type: "open", command: "github" }),
+  command("terminal", msg("Show or hide the terminal"), { type: "open", command: "toggleTerminal" }),
+  command("help", msg("List the commands"), { type: "help" }),
 ];
 
 /** Why `effect` can't run now, or undefined when it can. */
@@ -91,25 +102,25 @@ function problemWith(effect: SlashEffect, harness: HarnessView, isBusy: boolean)
     case "help":
       return undefined;
     case "stop":
-      return isBusy ? undefined : "has nothing to stop";
+      return isBusy ? undefined : t`has nothing to stop`;
     case "mode":
-      return isBusy ? BUSY : undefined;
+      return isBusy ? textOf(BUSY) : undefined;
     case "action":
-      if (isBusy) return BUSY;
-      if (isReadOnly) return READ_ONLY;
+      if (isBusy) return textOf(BUSY);
+      if (isReadOnly) return textOf(READ_ONLY);
       return offeredActions(harness).some((a) => a.id === effect.id) && !isActionBlocked(harness, effect.id)
         ? undefined
-        : NOT_NOW;
+        : textOf(NOT_NOW);
     case "start-over":
-      if (isBusy) return BUSY;
-      if (isReadOnly) return READ_ONLY;
-      return startOverTargets(harness).includes(effect.target) ? undefined : NOT_NOW;
+      if (isBusy) return textOf(BUSY);
+      if (isReadOnly) return textOf(READ_ONLY);
+      return startOverTargets(harness).includes(effect.target) ? undefined : textOf(NOT_NOW);
   }
 }
 
-const BUSY = "has to wait until LarkCode is free";
-const READ_ONLY = "can't run in Explain mode, which is read-only. Switch with /code or /plan first";
-const NOT_NOW = "doesn't apply at this step";
+const BUSY = msg("has to wait until LarkCode is free");
+const READ_ONLY = msg("can't run in Explain mode, which is read-only. Switch with /code or /plan first");
+const NOT_NOW = msg("doesn't apply at this step");
 
 /**
  * The commands as they stand for `harness`. An approved chunk the user went back to moves on by approving it, which
@@ -120,8 +131,9 @@ function commandsFor(harness: HarnessView): readonly SlashCommand[] {
   const actions = guideFor(harness.phase, chunkDecision(harness)).actions;
   return COMMANDS.flatMap((item): SlashCommand[] => {
     if (item.name === "approve") {
+      // Already in the language LarkCode is shown in.
       const label = actions.find((action) => action.id === "approve")?.label;
-      return isRevisiting ? [] : [label ? { ...item, description: label } : item];
+      return isRevisiting ? [] : [label ? { ...item, description: { message: label } } : item];
     }
     if (item.name === "next" && isRevisiting) return [{ ...item, effect: { type: "action", id: "approve" } }];
     return [item];
@@ -154,9 +166,9 @@ export function parseSlashCommand(text: string, harness: HarnessView, isBusy: bo
   const usable = commandsFor(harness).find(isNamed);
   // `/approve` on a chunk that is approved already is known, but isn't among the commands for it.
   const found = usable ?? COMMANDS.find(isNamed);
-  if (!found) return argument === "" ? { problem: `There's no /${name} command. Type / to see them all.` } : undefined;
+  if (!found) return argument === "" ? { problem: t`There's no /${name} command. Type / to see them all.` } : undefined;
   if (argument !== "" && found.argument === undefined) return undefined;
-  const problem = usable ? problemWith(found.effect, harness, isBusy) : NOT_NOW;
+  const problem = usable ? problemWith(found.effect, harness, isBusy) : textOf(NOT_NOW);
   return problem === undefined ? { command: found, argument } : { problem: `/${found.name} ${problem}.` };
 }
 

@@ -1,11 +1,15 @@
+import { setLanguage } from "@larkcode/i18n";
 import type { SessionView } from "@larkcode/rpc";
 import { DEFAULT_SETUP_MODELS } from "@larkcode/schema";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./app.js";
 import { fakeSession, harnessView, result, SETTINGS, sessionView, userError } from "./test-fixtures.js";
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  setLanguage("en");
+});
 
 async function openApp(view: SessionView, overrides: Parameters<typeof fakeSession>[0] = {}) {
   const session = fakeSession({ "app.chooseProject": vi.fn(async () => view), ...overrides });
@@ -34,6 +38,38 @@ async function openSettings(): Promise<HTMLElement> {
 }
 
 describe("the Settings dialog", () => {
+  it("saves a conversation language for the project, and keeps it when something else is saved", async () => {
+    const saveSettings = vi.fn(async () => result(sessionView()));
+    const view = sessionView(harnessView({ settings: { ...SETTINGS, language: "ja" } }));
+    await openApp(view, { "session.saveSettings": saveSettings, "session.getView": vi.fn(async () => view) });
+    const dialog = await openSettings();
+    const language = within(dialog).getByLabelText("Conversation in this project");
+    expect(language).toHaveProperty("value", "ja");
+
+    fireEvent.change(within(dialog).getByLabelText("Pass mark (%)"), { target: { value: "90" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(saveSettings).toHaveBeenCalled());
+    expect(saveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ settings: expect.objectContaining({ language: "ja" }) }),
+    );
+  });
+
+  it("changes LarkCode's own language at once, and stays open", async () => {
+    const session = await openApp(sessionView());
+    const dialog = await openSettings();
+    const language = within(dialog).getByLabelText("LarkCode's menus and messages");
+    await waitFor(() => expect(language).toHaveProperty("disabled", false));
+    expect(language).toHaveProperty("value", "");
+
+    fireEvent.change(language, { target: { value: "ja" } });
+    await waitFor(() => expect(language).toHaveProperty("value", "ja"));
+    // What the main process sends every window.
+    act(() => session.server.notify("app.languageChanged", { setting: "ja", language: "ja" }));
+
+    expect(await screen.findByRole("dialog", { name: "設定" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "承認" })).toBeTruthy();
+  });
+
   it("shows the project's settings", async () => {
     await openApp(sessionView());
     const dialog = await openSettings();

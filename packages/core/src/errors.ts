@@ -1,3 +1,5 @@
+import { t } from "@larkcode/i18n";
+
 /** An error a user can act on, such as LarkCode's state already existing. Clients print the message without a stack. */
 export class LarkCodeError extends Error {
   override name = "LarkCodeError";
@@ -11,8 +13,13 @@ export class HarnessValidationError extends LarkCodeError {
     readonly details: string,
     options?: ErrorOptions,
   ) {
-    super(`${file} is invalid:\n${details}`, options);
+    super(t`${file} is invalid:\n${details}`, options);
   }
+}
+
+/** A command couldn't be started at all: its program isn't installed or isn't on PATH. */
+export class CommandNotStartedError extends LarkCodeError {
+  override name = "CommandNotStartedError";
 }
 
 /** The message of any thrown value, for wrapping errors whose type we don't control. */

@@ -1,3 +1,4 @@
+import { t, textOf } from "@larkcode/i18n";
 import { type Chunk, fileKind, isNewFile, TOP_FOLDER } from "@larkcode/schema";
 import { type FocusEvent, type MouseEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -47,34 +48,34 @@ export function FileTabs({
   const tip = useHoverTip();
 
   return (
-    <div role="tablist" aria-label="Files in this chunk" className="file-groups">
+    <div role="tablist" aria-label={t`Files in this chunk`} className="file-groups">
       {groups.map((group) => {
-        const folderPath = group.folder ? `${group.folder}/` : "The project's top folder";
+        const folderPath = group.folder ? `${group.folder}/` : t`The project's top folder`;
         const folderAbout = folderPurpose.get(group.folder || TOP_FOLDER);
         return (
           <div key={group.folder} className="file-group">
             {groups.length > 1 || group.folder ? (
               // Not focusable: the tabs are what keyboard users move between, and each tab's description says enough.
               <span className="file-group-label" {...tip.on(`folder:${group.folder}`, folderAbout, folderPath)}>
-                {group.label ? `${group.label}/` : "top level"}
+                {group.label ? `${group.label}/` : t`top level`}
               </span>
             ) : null}
             {group.files.map(({ path, name, from }) => {
-              const kind = `${FILE_KIND_LABELS[fileKind(path)]}${from ? `, kept in ${from}/` : ""}`;
+              const kind = `${textOf(FILE_KIND_LABELS[fileKind(path)])}${from ? t`, kept in ${from}/` : ""}`;
               return (
                 <button
                   key={path}
                   type="button"
                   role="tab"
                   className={`file-tab ${fileKindClass(path)}`}
-                  aria-label={`${path}${newFiles.has(path) ? ", new file" : ""}${filesWithTests.has(path) ? ", unit tests" : ""}`}
+                  aria-label={`${path}${newFiles.has(path) ? t`, new file` : ""}${filesWithTests.has(path) ? t`, unit tests` : ""}`}
                   aria-selected={path === selected}
                   onClick={() => onSelect(path)}
                   {...tip.on(`file:${path}`, filePurpose.get(path), `${path} · ${kind}`)}
                 >
                   {name}
                   {newFiles.has(path) ? <NewFileTag /> : null}
-                  {filesWithTests.has(path) ? <span className="unit-test-tag">unit tests</span> : null}
+                  {filesWithTests.has(path) ? <span className="unit-test-tag">{t`unit tests`}</span> : null}
                 </button>
               );
             })}

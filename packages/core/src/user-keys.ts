@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { t } from "@larkcode/i18n";
 import { DEFAULT_API_KEY_ENV } from "@larkcode/providers";
 import { EnvVarNameSchema, type SetupProvider, SetupProviderSchema } from "@larkcode/schema";
 import { z } from "zod";
@@ -50,7 +51,7 @@ export class UserKeyStore {
     const parsed = KeysFileSchema.safeParse(safeJson(text));
     if (!parsed.success) {
       // Never echo the contents: they are keys.
-      throw new LarkCodeError(`${this.path} is not a valid keys file. Delete it and save your keys again.`);
+      throw new LarkCodeError(t`${this.path} is not a valid keys file. Delete it and save your keys again.`);
     }
     return parsed.data.keys;
   }
@@ -62,12 +63,12 @@ export class UserKeyStore {
   async save(name: string, value: string): Promise<void> {
     if (!EnvVarNameSchema.safeParse(name).success || !isSecretEnvName(name)) {
       throw new LarkCodeError(
-        `${name} doesn't look like an API key variable. Use a name with KEY or TOKEN in it, such as MY_API_KEY.`,
+        t`${name} doesn't look like an API key variable. Use a name with KEY or TOKEN in it, such as MY_API_KEY.`,
       );
     }
     const key = value.trim();
-    if (key === "") throw new LarkCodeError(`No key was given for ${name}.`);
-    if (/\s/.test(key)) throw new LarkCodeError(`That doesn't look like an API key: it has spaces in it.`);
+    if (key === "") throw new LarkCodeError(t`No key was given for ${name}.`);
+    if (/\s/.test(key)) throw new LarkCodeError(t`That doesn't look like an API key: it has spaces in it.`);
     await this.#write({ ...(await this.read()), [name]: key });
   }
 

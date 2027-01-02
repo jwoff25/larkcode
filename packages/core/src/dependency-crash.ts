@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { CheckOutcome } from "./checks.js";
 import { type LatestVersionLookup, lowerBoundMajor, type Registry } from "./dependency-versions.js";
 
@@ -178,8 +179,8 @@ export class DependencyCrashWatch {
     crash: DependencyCrash,
     manifestSpec: string | undefined,
   ): Promise<CrashVerdict> {
-    const what = outcome.step === "test" ? "The tests crash" : `The ${outcome.step} crashes`;
-    const where = `${what} inside the package ${describe(crash)}, not in this chunk's code: ${crash.error} (${crash.frame})`;
+    const what = outcome.step === "test" ? t`The tests crash` : t`The ${outcome.step} crashes`;
+    const where = t`${what} inside the package ${describe(crash)}, not in this chunk's code: ${crash.error} (${crash.frame})`;
     const latest =
       crash.registry === undefined || this.latestVersion === undefined
         ? undefined
@@ -191,13 +192,13 @@ export class DependencyCrashWatch {
     const key = `${crash.registry ?? ""}:${crash.name}`;
     if (this.seen.has(key)) {
       return {
-        note: `${where}. It crashed the same way after the chunker's fix, so I stopped rather than keep rewriting code that isn't at fault.`,
+        note: t`${where}. It crashed the same way after the chunker's fix, so I stopped rather than keep rewriting code that isn't at fault.`,
         stop:
-          `${where}.\nRewriting the code didn't change it, so LarkCode stopped. ` +
+          t`${where}.\nRewriting the code didn't change it, so LarkCode stopped. ` +
           (isBehind
-            ? `The project asks for ${current}; ${crash.name} ${latest} is out, so upgrading it is the likeliest fix.`
-            : `It may be a bug in ${crash.name} or a problem reaching a service it uses (a network flake, say).`) +
-          ' Try again with "Next", ask in the chat to pin another version of it or to avoid it, or check its issue tracker.',
+            ? t`The project asks for ${current}; ${crash.name} ${latest} is out, so upgrading it is the likeliest fix.`
+            : t`It may be a bug in ${crash.name} or a problem reaching a service it uses (a network flake, say).`) +
+          t` Try again with "Next", ask in the chat to pin another version of it or to avoid it, or check its issue tracker.`,
       };
     }
     this.seen.add(key);
@@ -209,7 +210,7 @@ export class DependencyCrashWatch {
           "version known to work."
         : "Upgrade it or work around the failing feature.";
     return {
-      note: `${where}. I'm telling the chunker so it fixes the package rather than rewriting working code.`,
+      note: t`${where}. I'm telling the chunker so it fixes the package rather than rewriting working code.`,
       issue:
         `${where}. If the chunk's code uses ${crash.name} the documented way, the fault is in the package: ` +
         `${advice} If the chunk passes it something wrong, fix that instead.`,

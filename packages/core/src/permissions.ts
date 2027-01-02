@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import { msg, t, textOf } from "@larkcode/i18n";
 import {
   type CommandApproval,
   CommandApprovalSchema,
@@ -18,9 +19,9 @@ import { atomicWrite } from "./store.js";
 import { userConfigDir } from "./user-config.js";
 
 /** How to write a rule, for error messages. */
-export const PERMISSION_RULE_HELP =
-  "Write a rule as Read, Read(<path>), Bash, Bash(<command>), Bash(<prefix>:*) or Bash(<prefix> *), GitHub, GitHub(<owner>/<repo>), " +
-  "GitHubWrite or GitHubWrite(<owner>/<repo>)";
+export const PERMISSION_RULE_HELP = msg(
+  "Write a rule as Read, Read(<path>), Bash, Bash(<command>), Bash(<prefix>:*) or Bash(<prefix> *), GitHub, GitHub(<owner>/<repo>), GitHubWrite or GitHubWrite(<owner>/<repo>)",
+);
 
 /**
  * One permission rule, written as in Claude Code: `Read` (any file or folder), `Read(~/notes/**)` (a path or glob:
@@ -30,7 +31,9 @@ export const PERMISSION_RULE_HELP =
  * GitHub repositories: `GitHub` (reading any repository), `GitHub(owner/repo)` or `GitHub(owner/*)`, and
  * `GitHubWrite...` the same way for writing to them (files on a branch, pull requests, issues, comments).
  */
-export const PermissionRuleSchema = z.string().regex(/^(Read|Bash|GitHub|GitHubWrite)(\(.+\))?$/, PERMISSION_RULE_HELP);
+export const PermissionRuleSchema = z.string().regex(/^(Read|Bash|GitHub|GitHubWrite)(\(.+\))?$/, {
+  error: () => textOf(PERMISSION_RULE_HELP),
+});
 export type PermissionRule = z.infer<typeof PermissionRuleSchema>;
 
 /**
@@ -172,9 +175,7 @@ function isInsideAny(folders: readonly string[], path: string): boolean {
  */
 export function harnessGuard(request: ToolRequest, context: PermissionContext): string | undefined {
   if (request.tool !== "run" || READ_ONLY_COMMANDS.includes(request.command[0] ?? "")) return undefined;
-  const reason =
-    "that folder holds LarkCode's own state for its projects, so the chat can't change it: use a session action to " +
-    "start over";
+  const reason = t`that folder holds LarkCode's own state for its projects, so the chat can't change it: use a session action to start over`;
   const all = [projectsDir(), realPathOfNearest(projectsDir())];
   const own = stateFolders(context.projectRoot);
   const isOthers = (path: string) => isInsideAny(all, path) && !isInsideAny(own, path);
@@ -296,7 +297,7 @@ function coversDestruction(rule: PermissionRule, request: ToolRequest): boolean 
   return prefix === undefined || isDestructiveCommand(prefix.split(/\s+/));
 }
 
-const CHANGES_STATE_REASON = "It changes LarkCode's own files for this project, so LarkCode asks every time";
+const CHANGES_STATE_REASON = msg("It changes LarkCode's own files for this project, so LarkCode asks every time");
 
 /**
  * Decides whether the chat may make `request`: `harnessGuard` refuses anything that would break LarkCode, then a
@@ -319,8 +320,8 @@ export function decidePermission(
   for (const list of ["deny", "ask", "allow"] as const) {
     if (list === "allow" && request.tool === "run") {
       const denied = deniedFile(request, permissions, context);
-      if (denied) return { decision: "deny", reason: `${denied} is denied to Read` };
-      if (changesOwnState(request, context)) return { decision: "ask", reason: CHANGES_STATE_REASON };
+      if (denied) return { decision: "deny", reason: t`${denied} is denied to Read` };
+      if (changesOwnState(request, context)) return { decision: "ask", reason: textOf(CHANGES_STATE_REASON) };
     }
     const rule = permissions[list].find(
       (r) => ruleMatches(r, request, context) && (list !== "allow" || coversDestruction(r, request)),
@@ -329,41 +330,41 @@ export function decidePermission(
       return {
         decision: list,
         rule,
-        reason: `${list === "deny" ? "Denied" : list === "ask" ? "Asks" : "Allowed"} by the rule ${rule}`,
+        reason: t`${list === "deny" ? t`Denied` : list === "ask" ? t`Asks` : t`Allowed`} by the rule ${rule}`,
       };
   }
   if (request.tool === "github") return decideGitHub(request, permissions);
   const approval = commandApproval(permissions, context);
-  if (approval === "all") return { decision: "allow", reason: "Every command is allowed in this project" };
+  if (approval === "all") return { decision: "allow", reason: t`Every command is allowed in this project` };
   const folders = readableFolders(permissions, context);
   if (request.tool === "read") {
     return folders.some((folder) => isInside(folder, request.path))
-      ? { decision: "allow", reason: "Inside a folder LarkCode may read" }
-      : { decision: "ask", reason: "Outside the project and the extra folders" };
+      ? { decision: "allow", reason: t`Inside a folder LarkCode may read` }
+      : { decision: "ask", reason: t`Outside the project and the extra folders` };
   }
   if (isDestructiveCommand(request.command)) {
-    return { decision: "ask", reason: "It can delete files or other work, so LarkCode asks every time" };
+    return { decision: "ask", reason: t`It can delete files or other work, so LarkCode asks every time` };
   }
   if (isSafeOnOwnState(request, folders, context)) {
-    return { decision: "allow", reason: "Safe to do with LarkCode's files for this project" };
+    return { decision: "allow", reason: t`Safe to do with LarkCode's files for this project` };
   }
   if (makesProjectFolder(request, context)) {
-    return { decision: "allow", reason: "It only makes a folder in the project" };
+    return { decision: "allow", reason: t`It only makes a folder in the project` };
   }
   if (onlyReadsInside(request, folders)) {
     return approval === "read-only"
-      ? { decision: "allow", reason: "Read-only commands are allowed in this project" }
-      : { decision: "ask", reason: "It only reads, in a folder LarkCode may read" };
+      ? { decision: "allow", reason: t`Read-only commands are allowed in this project` }
+      : { decision: "ask", reason: t`It only reads, in a folder LarkCode may read` };
   }
   if (!READ_ONLY_COMMANDS.includes(request.command[0] ?? "")) {
-    return { decision: "ask", reason: "Not a command LarkCode knows only reads files it may read" };
+    return { decision: "ask", reason: t`Not a command LarkCode knows only reads files it may read` };
   }
   const paths = [request.cwd, ...pathArguments(request)];
   if (!paths.every((path) => isInsideAny(folders, path)) || !staysInside(request, folders)) {
-    return { decision: "ask", reason: "Reaches outside the project and the extra folders" };
+    return { decision: "ask", reason: t`Reaches outside the project and the extra folders` };
   }
-  if (printsEnvFile(request)) return { decision: "ask", reason: "It could show the values in an env file" };
-  return { decision: "allow", reason: "A read-only command inside a folder LarkCode may read" };
+  if (printsEnvFile(request)) return { decision: "ask", reason: t`It could show the values in an env file` };
+  return { decision: "allow", reason: t`A read-only command inside a folder LarkCode may read` };
 }
 
 /** The setting for running commands: the default is to ask, and a chat that only looks never runs just anything. */
@@ -433,18 +434,18 @@ function decideGitHub(request: Extract<ToolRequest, { tool: "github" }>, permiss
       (entry) => repositoryName(entry).toLowerCase() === request.repository.toLowerCase(),
     );
     return attached
-      ? { decision: "allow", reason: "A repository attached to the chat" }
-      : { decision: "ask", reason: "Not a repository attached to the chat" };
+      ? { decision: "allow", reason: t`A repository attached to the chat` }
+      : { decision: "ask", reason: t`Not a repository attached to the chat` };
   }
   switch (permissions.githubWrite ?? "off") {
     case "allow":
-      return { decision: "allow", reason: "Writing to GitHub is allowed" };
+      return { decision: "allow", reason: t`Writing to GitHub is allowed` };
     case "ask":
-      return { decision: "ask", reason: "Writing to GitHub asks first" };
+      return { decision: "ask", reason: t`Writing to GitHub asks first` };
     default:
       return {
         decision: "deny",
-        reason: "writing to GitHub is off. The user can turn it on in the GitHub settings (GitHub… in the app's menu)",
+        reason: t`writing to GitHub is off. The user can turn it on in the GitHub settings (GitHub… in the app's menu)`,
       };
   }
 }
@@ -779,9 +780,12 @@ export class PermissionStore {
     const parsed = PermissionsFileSchema.safeParse(json);
     if (!parsed.success) {
       const problems = parsed.error.issues.map((issue) => `${issue.path.join(".") || "file"}: ${issue.message}`);
-      throw new LarkCodeError(`${this.path} is invalid (${problems.join("; ")}). Fix it, or delete it to start over.`, {
-        cause: parsed.error,
-      });
+      throw new LarkCodeError(
+        t`${this.path} is invalid (${problems.join("; ")}). Fix it, or delete it to start over.`,
+        {
+          cause: parsed.error,
+        },
+      );
     }
     return parsed.data;
   }

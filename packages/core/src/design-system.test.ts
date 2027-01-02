@@ -26,7 +26,7 @@ describe("renderDesignSystem", () => {
   it("renders the kit, a palette table and the scales", () => {
     expect(renderDesignSystem(system)).toBe(
       [
-        DESIGN_SYSTEM_HEADING,
+        DESIGN_SYSTEM_HEADING.message,
         "**Kit:** shadcn/ui on Tailwind CSS, tokens in the main stylesheet's @theme",
         "| Colour | Hex | Role | Scheme |\n| --- | --- | --- | --- |\n| Paper | `#FFFFFF` | background | light |\n" +
           "| Ink | `#1f2937` | text | light |\n| Lark | `#b45309` | primary | light |\n" +

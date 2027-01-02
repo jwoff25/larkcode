@@ -7,6 +7,7 @@ import {
   LarkCodeError,
   recoverHarness,
 } from "@larkcode/core";
+import { t, textOf } from "@larkcode/i18n";
 import { HARNESS_REPAIR_HINTS, type HarnessProblem, RecoveryMethodSchema } from "@larkcode/schema";
 import { openStore, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
@@ -26,25 +27,27 @@ export async function recoverCommand(args: string[], io: Io): Promise<number> {
     return 0;
   }
   if (first !== undefined && positionals.length > 1) {
-    throw new LarkCodeError('Say how to recover: "larkcode recover repair", "recover restore" or "recover reset".');
+    throw new LarkCodeError(t`Say how to recover: "larkcode recover repair", "recover restore" or "recover reset".`);
   }
   const problems = await checkHarness(root);
   if (problems.length === 0) {
-    io.out("LarkCode's files are fine; nothing to recover.");
+    io.out(t`LarkCode's files are fine; nothing to recover.`);
     return 0;
   }
   for (const line of describeProblems(problems)) io.out(line);
   const point = problems.every(isRepairable) ? undefined : await findRestorePoint(root, { signal: io.signal });
   io.out("");
-  if (problems.some(isRepairable)) io.out("  larkcode recover repair    Fix what can be fixed in place");
+  if (problems.some(isRepairable)) io.out(t`  larkcode recover repair    Fix what can be fixed in place`);
   if (point)
-    io.out(`  larkcode recover restore   Restore LarkCode's files from the checkpoint ${describeCheckpoint(point)}`);
-  io.out("  larkcode recover reset     Remove LarkCode's files and set the project up again");
-  io.out("Each one saves the old files first and leaves your code as it is.");
+    io.out(t`  larkcode recover restore   Restore LarkCode's files from the checkpoint ${describeCheckpoint(point)}`);
+  io.out(t`  larkcode recover reset     Remove LarkCode's files and set the project up again`);
+  io.out(t`Each one saves the old files first and leaves your code as it is.`);
   return 1;
 }
 
 /** One line per problem, with what a repair would do about it. */
 export function describeProblems(problems: readonly HarnessProblem[]): string[] {
-  return problems.map((problem) => `${problem.file} ${problem.message}\n  ${HARNESS_REPAIR_HINTS[problem.repair]}`);
+  return problems.map(
+    (problem) => `${problem.file} ${problem.message}\n  ${textOf(HARNESS_REPAIR_HINTS[problem.repair])}`,
+  );
 }

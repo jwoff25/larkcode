@@ -19,6 +19,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@larkcode/i18n": "workspace:*",
     "@larkcode/providers": "workspace:*",
     "@larkcode/schema": "workspace:*",
     "cross-spawn": "7.0.6",

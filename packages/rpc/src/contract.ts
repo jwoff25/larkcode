@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import {
   BigRequestPlaceSchema,
   ChatAttachmentSchema,
@@ -16,6 +17,7 @@ import {
   GitHubWriteAccessSchema,
   GitShaSchema,
   HarnessProblemSchema,
+  LanguageSchema,
   LayoutFileSchema,
   LayoutSettingSchema,
   MAX_BIG_REQUEST_CHARS,
@@ -364,13 +366,22 @@ export const ApiKeysViewSchema = z.strictObject({
 });
 export type ApiKeysView = z.infer<typeof ApiKeysViewSchema>;
 
+/** The system language: what LarkCode's own text is in. */
+export const AppLanguageSchema = z.strictObject({
+  /** What the user chose; null follows the computer's language. */
+  setting: LanguageSchema.nullable(),
+  /** The language that comes to. */
+  language: LanguageSchema,
+});
+export type AppLanguage = z.infer<typeof AppLanguageSchema>;
+
 /** An API key as pasted: one token, no spaces. */
 export const ApiKeyValueSchema = z
   .string()
   .trim()
-  .min(1, "Paste the key first.")
-  .max(4096, "That is too long to be an API key.")
-  .regex(/^\S+$/, "An API key has no spaces or line breaks.");
+  .min(1, { error: () => t`Paste the key first.` })
+  .max(4096, { error: () => t`That is too long to be an API key.` })
+  .regex(/^\S+$/, { error: () => t`An API key has no spaces or line breaks.` });
 
 /** The ChatGPT account whose plan runs `chatgpt` models. Its tokens never leave the host. */
 export const ChatGptStatusViewSchema = z.strictObject({
@@ -502,6 +513,12 @@ export const RPC_METHODS = {
   },
   /** Opens a recent project, as `app.chooseProject` does with the picked folder. */
   "app.openProject": { params: z.strictObject({ path: z.string().min(1) }), result: SessionViewSchema.nullable() },
+  "app.language": { params: NoParamsSchema, result: AppLanguageSchema },
+  /** Changes the system language for every window; `app.languageChanged` tells them all. */
+  "app.setLanguage": {
+    params: z.strictObject({ setting: LanguageSchema.nullable() }),
+    result: AppLanguageSchema,
+  },
   "app.listApiKeys": { params: NoParamsSchema, result: ApiKeysViewSchema },
   /** Saves a key, encrypted with the OS keychain; models started after this use it. */
   "app.saveApiKey": {
@@ -787,6 +804,8 @@ export type MenuCommand = z.infer<typeof MenuCommandSchema>;
 
 /** Every notification the server sends to the client. */
 export const RPC_NOTIFICATIONS = {
+  /** The user picked another system language, in this window, another one or the menu. */
+  "app.languageChanged": AppLanguageSchema,
   "app.menuCommand": z.strictObject({ command: MenuCommandSchema }),
   /**
    * A step of a long action, such as "Building...". With a `key`, a later notification with the same key updates that

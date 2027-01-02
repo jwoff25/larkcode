@@ -17,6 +17,7 @@ import {
   trustQuestion,
   withModelWindows,
 } from "@larkcode/core";
+import { t } from "@larkcode/i18n";
 import type { ModelProvider } from "@larkcode/providers";
 import type { Role } from "@larkcode/schema";
 import type { Io } from "./io.js";
@@ -24,7 +25,7 @@ import type { Io } from "./io.js";
 /** The project root from a command's only, optional, positional argument. */
 export function singlePath(command: string, args: string[], io: Io): string {
   const { positionals } = parseArgs({ args, allowPositionals: true, options: {} });
-  if (positionals.length > 1) throw new LarkCodeError(`${command} takes at most one path`);
+  if (positionals.length > 1) throw new LarkCodeError(t`${command} takes at most one path`);
   return resolve(io.cwd, positionals[0] ?? ".");
 }
 
@@ -33,7 +34,7 @@ export async function openStore(root: string, io: Io): Promise<HarnessStore> {
   await prepareState(root, io);
   const store = new HarnessStore(root);
   if (!(await store.exists())) {
-    throw new LarkCodeError(`LarkCode isn't set up in ${root}. Run "larkcode init" there first.`);
+    throw new LarkCodeError(t`LarkCode isn't set up in ${root}. Run "larkcode init" there first.`);
   }
   return store;
 }
@@ -89,7 +90,7 @@ export async function resumable<T>(
 export function cliEndpointTrust(io: Io): EndpointTrust {
   const store = new EndpointTrustStore(defaultTrustFile(io.env));
   const ask = io.ask;
-  return endpointTrust(store, ask && ((endpoint) => askYesNo(ask, `${trustQuestion(endpoint)} Allow it? (y/N)`)));
+  return endpointTrust(store, ask && ((endpoint) => askYesNo(ask, t`${trustQuestion(endpoint)} Allow it? (y/N)`)));
 }
 
 /** Asks a yes/no question; only "y" or "yes" counts as yes. */
@@ -102,12 +103,12 @@ export async function askYesNo(ask: (question: string) => Promise<string>, quest
  * 1 and the ways to answer. `writeSpec` reads a bare number as that suggestion.
  */
 export function formatSpecQuestion(question: string, suggestions: readonly string[]): string {
-  if (suggestions.length === 0) return `${question}\n(Type your answer, or press Enter to let the planner decide.)`;
+  if (suggestions.length === 0) return t`${question}\n(Type your answer, or press Enter to let the planner decide.)`;
   const choices = suggestions.map((suggestion, i) => `  ${i + 1}. ${suggestion}`);
   const range = suggestions.length === 1 ? "1" : `1-${suggestions.length}`;
   return [
     question,
     ...choices,
-    `(Type ${range} to pick, or type your own answer. Press Enter to let the planner decide.)`,
+    t`(Type ${range} to pick, or type your own answer. Press Enter to let the planner decide.)`,
   ].join("\n");
 }

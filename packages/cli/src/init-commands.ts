@@ -16,6 +16,7 @@ import {
   showPath,
   UserKeyStore,
 } from "@larkcode/core";
+import { type Message, msg, t, textOf } from "@larkcode/i18n";
 import {
   DEFAULT_SETUP_MODELS,
   type Mode,
@@ -36,24 +37,24 @@ import { signInToChatGpt } from "./chatgpt-commands.js";
 import { cliEndpointTrust, openStore, prepareState } from "./command-utils.js";
 import type { Io } from "./io.js";
 
-const MODE_CHOICES: Readonly<Record<Mode, string>> = {
-  learn: "learn: deep explanations, and a quiz to pass before each next chunk",
-  pro: "pro: short why-notes and fast approvals",
-  custom: 'custom: neutral defaults you tune in Settings or with "larkcode config"',
+const MODE_CHOICES: Readonly<Record<Mode, Message>> = {
+  learn: msg("learn: deep explanations, and a quiz to pass before each next chunk"),
+  pro: msg("pro: short why-notes and fast approvals"),
+  custom: msg('custom: neutral defaults you tune in Settings or with "larkcode config"'),
 };
 
-const PROVIDER_LABELS: Readonly<Record<SetupProvider, string>> = {
-  anthropic: "Anthropic (Claude)",
-  openai: "OpenAI",
-  chatgpt: "ChatGPT plan (sign in with Plus or Pro, no key)",
-  google: "Google (Gemini)",
-  deepseek: "DeepSeek",
-  qwen: "Qwen (Alibaba Cloud Model Studio)",
-  "alibaba-token-plan": "Alibaba Cloud Token Plan (subscription: Qwen, DeepSeek, GLM)",
-  kimi: "Kimi (Moonshot AI)",
-  glm: "GLM (Z.ai / Zhipu)",
-  minimax: "MiniMax",
-  ollama: "Ollama (local models, no key)",
+const PROVIDER_LABELS: Readonly<Record<SetupProvider, Message>> = {
+  anthropic: msg("Anthropic (Claude)"),
+  openai: msg("OpenAI"),
+  chatgpt: msg("ChatGPT plan (sign in with Plus or Pro, no key)"),
+  google: msg("Google (Gemini)"),
+  deepseek: msg("DeepSeek"),
+  qwen: msg("Qwen (Alibaba Cloud Model Studio)"),
+  "alibaba-token-plan": msg("Alibaba Cloud Token Plan (subscription: Qwen, DeepSeek, GLM)"),
+  kimi: msg("Kimi (Moonshot AI)"),
+  glm: msg("GLM (Z.ai / Zhipu)"),
+  minimax: msg("MiniMax"),
+  ollama: msg("Ollama (local models, no key)"),
 };
 
 /**
@@ -74,7 +75,7 @@ export async function initCommand(args: string[], io: Io): Promise<number> {
       "agent-notes": { type: "boolean", default: false },
     },
   });
-  if (positionals.length > 1) throw new LarkCodeError("init takes at most one path");
+  if (positionals.length > 1) throw new LarkCodeError(t`init takes at most one path`);
   const root = resolve(io.cwd, positionals[0] ?? ".");
   let provider = parseProvider(values.provider, values.model);
   let region = parseRegion(values.region, provider);
@@ -82,7 +83,7 @@ export async function initCommand(args: string[], io: Io): Promise<number> {
   // Refuse before asking anything, rather than after the user has answered every question.
   await prepareState(root, io);
   if (!values.force && (await new HarnessStore(root).exists())) {
-    throw new LarkCodeError(`LarkCode is already set up in ${root}. Use --force to start over.`);
+    throw new LarkCodeError(t`LarkCode is already set up in ${root}. Use --force to start over.`);
   }
 
   printBanner(io);
@@ -102,32 +103,29 @@ export async function initCommand(args: string[], io: Io): Promise<number> {
     force: values.force,
     agentNotes: values["agent-notes"],
   });
-  if (result.createdRepo) io.out(`Initialized a git repository in ${root}`);
+  if (result.createdRepo) io.out(t`Initialized a git repository in ${root}`);
   const gitignoreNote = gitignoreMessage(result.gitignore);
   if (gitignoreNote) io.out(gitignoreNote);
-  io.out(`Set LarkCode up in ${root} (mode: ${result.config.mode})`);
-  io.out(`Its files are kept outside the project, in ${showPath(result.harnessDir, io.home ?? homedir())}`);
-  if (result.agentNotes) io.out(AGENT_NOTES_MESSAGES[result.agentNotes]);
-  io.out(`Initial checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`);
+  io.out(t`Set LarkCode up in ${root} (mode: ${result.config.mode})`);
+  io.out(t`Its files are kept outside the project, in ${showPath(result.harnessDir, io.home ?? homedir())}`);
+  if (result.agentNotes) io.out(textOf(AGENT_NOTES_MESSAGES[result.agentNotes]));
+  io.out(t`Initial checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`);
   if (provider && models) {
-    io.out(`Models: ${describeModels(models)} (change them with "larkcode models", or in the desktop app's Settings)`);
+    io.out(t`Models: ${describeModels(models)} (change them with "larkcode models", or in the desktop app's Settings)`);
     await offerMissingKey(provider, io);
   } else {
     io.out(
-      'No API key or ChatGPT sign-in was found, so no models are set yet. Save a key with "larkcode keys set anthropic" (or another ' +
-        'provider, such as openai, google, deepseek or qwen), then run "larkcode models anthropic". To use a ChatGPT ' +
-        'Plus or Pro plan, run "larkcode chatgpt signin", then "larkcode models chatgpt". For local ' +
-        'models on Ollama, run "larkcode models ollama".',
+      t`No API key or ChatGPT sign-in was found, so no models are set yet. Save a key with "larkcode keys set anthropic" (or another provider, such as openai, google, deepseek or qwen), then run "larkcode models anthropic". To use a ChatGPT Plus or Pro plan, run "larkcode chatgpt signin", then "larkcode models chatgpt". For local models on Ollama, run "larkcode models ollama".`,
     );
   }
-  io.out('Next: larkcode spec "what you want to build"');
+  io.out(t`Next: larkcode spec "what you want to build"`);
   return 0;
 }
 
 const AGENT_NOTES_MESSAGES = {
-  created: "Created AGENTS.md with instructions for AI coding agents",
-  updated: "Added LarkCode's instructions for AI coding agents to AGENTS.md",
-  unchanged: "AGENTS.md already has LarkCode's instructions for AI coding agents",
+  created: msg("Created AGENTS.md with instructions for AI coding agents"),
+  updated: msg("Added LarkCode's instructions for AI coding agents to AGENTS.md"),
+  unchanged: msg("AGENTS.md already has LarkCode's instructions for AI coding agents"),
 } as const;
 
 /**
@@ -146,15 +144,15 @@ export async function modelsCommand(args: string[], io: Io): Promise<number> {
       search: { type: "string" },
     },
   });
-  if (positionals.length > 2) throw new LarkCodeError("models takes a provider and at most one path");
+  if (positionals.length > 2) throw new LarkCodeError(t`models takes a provider and at most one path`);
   const [first, second] = positionals;
   const isProvider = first !== undefined && SetupProviderSchema.safeParse(first).success;
   const provider = isProvider ? parseProvider(first, values.model) : undefined;
-  if (values.search !== undefined && !values.list) throw new LarkCodeError("--search goes with --list");
+  if (values.search !== undefined && !values.list) throw new LarkCodeError(t`--search goes with --list`);
   if (values.list) {
     if (!provider) throw new LarkCodeError(providerRequiredMessage(first));
     if (values.model !== undefined || second !== undefined) {
-      throw new LarkCodeError("models --list takes a provider, and --search or --region, and nothing else");
+      throw new LarkCodeError(t`models --list takes a provider, and --search or --region, and nothing else`);
     }
     return listProviderModels(provider, parseRegion(values.region, provider), values.search ?? "", io);
   }
@@ -169,16 +167,16 @@ export async function modelsCommand(args: string[], io: Io): Promise<number> {
   if (!provider) {
     for (const role of RoleSchema.options) {
       const ref = config.models[role];
-      io.out(`${role.padEnd(11)} ${ref ? `${ref.provider}:${ref.model}` : "not set"}`);
+      io.out(`${role.padEnd(11)} ${ref ? `${ref.provider}:${ref.model}` : t`not set`}`);
     }
     if (RoleSchema.options.some((role) => !config.models[role])) {
-      io.out(`Set them all with "larkcode models anthropic" (or ${otherSetupProviders()}).`);
+      io.out(t`Set them all with "larkcode models anthropic" (or ${otherSetupProviders()}).`);
     }
     return 0;
   }
   const models = modelsForProvider(provider, values.model, parseRegion(values.region, provider));
   const { changes } = await saveSettings(root, { ...projectSettings(config), models });
-  io.out(changes.length === 0 ? `Models unchanged: ${describeModels(models)}` : `Models: ${describeModels(models)}`);
+  io.out(changes.length === 0 ? t`Models unchanged: ${describeModels(models)}` : t`Models: ${describeModels(models)}`);
   await offerMissingKey(provider, io);
   return 0;
 }
@@ -196,13 +194,13 @@ async function listProviderModels(
   );
   if (problem !== undefined) io.err(problem);
   if (models.length === 0) return 1;
-  if (from === "catalog") io.err("Listing models.dev's models instead; your account may not have them all.");
+  if (from === "catalog") io.err(t`Listing models.dev's models instead; your account may not have them all.`);
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const matches = models.filter(({ id, name }) => words.every((word) => `${id} ${name}`.toLowerCase().includes(word)));
   const width = Math.max(0, ...matches.map((model) => model.id.length));
   for (const { id, name } of matches) io.out(name === id ? id : `${id.padEnd(width)}  ${name}`);
-  if (matches.length === 0) io.out(`None of ${provider}'s ${models.length} models match "${search}".`);
-  else io.out(`Use one with "larkcode models ${provider} --model <id>".`);
+  if (matches.length === 0) io.out(t`None of ${provider}'s ${models.length} models match "${search}".`);
+  else io.out(t`Use one with "larkcode models ${provider} --model <id>".`);
   return 0;
 }
 
@@ -214,7 +212,7 @@ export function otherSetupProviders(): string {
 /** "anthropic:claude-sonnet-5-5 for every role". */
 function describeModels(models: Models): string {
   const ref = models.planner;
-  return ref ? `${ref.provider}:${ref.model} for every role` : "none";
+  return ref ? t`${ref.provider}:${ref.model} for every role` : t`none`;
 }
 
 /** Says how to add `provider`'s key when it's missing, and on a terminal offers to save it now. */
@@ -225,24 +223,24 @@ async function offerMissingKey(provider: SetupProvider, io: Io): Promise<void> {
   const askSecret = io.askSecret;
   if (askSecret) {
     const key = await askSecret(
-      `Paste your ${name} to save it for every project (input is hidden), or press Enter to skip:`,
+      t`Paste your ${name} to save it for every project (input is hidden), or press Enter to skip:`,
     );
     if (key.trim() !== "") {
       const store = new UserKeyStore(defaultKeysFile(io.env));
       await store.save(name, key);
-      io.out(`Saved ${name} in ${store.path}`);
+      io.out(t`Saved ${name} in ${store.path}`);
       return;
     }
   }
-  io.out(`${name} isn't set yet. Save it with "larkcode keys set ${name}" before you start.`);
+  io.out(t`${name} isn't set yet. Save it with "larkcode keys set ${name}" before you start.`);
 }
 
 /** Says how to sign in to ChatGPT when no account is, and on a terminal offers to do it now. */
 async function offerChatGptSignIn(io: Io): Promise<void> {
   if (await isChatGptSignedIn(io.env)) return;
-  const answer = io.ask ? await io.ask("Sign in to ChatGPT in your browser now? [Y/n]") : "n";
+  const answer = io.ask ? await io.ask(t`Sign in to ChatGPT in your browser now? [Y/n]`) : "n";
   if (/^(y(es)?)?$/i.test(answer.trim())) return signInToChatGpt(io, {});
-  io.out('You aren\'t signed in to ChatGPT yet. Run "larkcode chatgpt signin" before you start.');
+  io.out(t`You aren't signed in to ChatGPT yet. Run "larkcode chatgpt signin" before you start.`);
 }
 
 /** The providers that can run now, in setup order: those with a key, and `chatgpt` when an account is signed in. */
@@ -255,8 +253,8 @@ async function askMode(ask: (question: string) => Promise<string>): Promise<Mode
   const options = ModeSchema.options;
   const answer = await askChoice(
     ask,
-    "How should LarkCode explain things?",
-    options.map((mode) => MODE_CHOICES[mode]),
+    t`How should LarkCode explain things?`,
+    options.map((mode) => textOf(MODE_CHOICES[mode])),
   );
   return options[answer] ?? "learn";
 }
@@ -270,19 +268,19 @@ async function askProvider(
   const readyNow = readyProviders(env, isSignedIn);
   const ordered = [...readyNow, ...SetupProviderSchema.options.filter((p) => !readyNow.includes(p))];
   const labels = ordered.map((p) => {
-    const ready = !readyNow.includes(p) ? "" : p === "chatgpt" ? ", signed in" : ", key found";
-    return `${PROVIDER_LABELS[p]}: ${DEFAULT_SETUP_MODELS[p]}${ready}`;
+    const ready = !readyNow.includes(p) ? "" : p === "chatgpt" ? t`, signed in` : t`, key found`;
+    return `${textOf(PROVIDER_LABELS[p])}: ${DEFAULT_SETUP_MODELS[p]}${ready}`;
   });
-  return ordered[await askChoice(ask, "Which models should LarkCode use? (you can change them later)", labels)];
+  return ordered[await askChoice(ask, t`Which models should LarkCode use? (you can change them later)`, labels)];
 }
 
 /** Asks whether the account is on `provider`'s global or mainland-China platform; Enter picks global. */
 async function askRegion(ask: (question: string) => Promise<string>, provider: SetupProvider): Promise<Region> {
   const labels = [
-    "Global (international platform)",
-    `Mainland China (${PROVIDER_ENDPOINTS[provider]?.china ?? "its China endpoint"})`,
+    t`Global (international platform)`,
+    t`Mainland China (${PROVIDER_ENDPOINTS[provider]?.china ?? t`its China endpoint`})`,
   ];
-  const answer = await askChoice(ask, `Where is your ${PROVIDER_LABELS[provider]} account?`, labels);
+  const answer = await askChoice(ask, t`Where is your ${textOf(PROVIDER_LABELS[provider])} account?`, labels);
   return answer === 1 ? "china" : "global";
 }
 
@@ -293,7 +291,7 @@ async function askChoice(
   labels: readonly string[],
 ): Promise<number> {
   const listed = labels.map((label, i) => `  ${i + 1}) ${label}`).join("\n");
-  const answer = Number.parseInt(await ask(`${question}\n${listed}\nNumber [1]:`), 10);
+  const answer = Number.parseInt(await ask(t`${question}\n${listed}\nNumber [1]:`), 10);
   return Number.isInteger(answer) && answer >= 1 && answer <= labels.length ? answer - 1 : 0;
 }
 
@@ -305,33 +303,29 @@ function parseProvider(value: string | undefined, model: string | undefined): Se
   const parsed = SetupProviderSchema.safeParse(value);
   if (!parsed.success) {
     throw new LarkCodeError(
-      `The provider must be one of ${SetupProviderSchema.options.join(", ")}. For an OpenAI-compatible server, ` +
-        'set it up in Settings or with "larkcode config set models.all openai-compatible:<model>".',
+      t`The provider must be one of ${SetupProviderSchema.options.join(", ")}. For an OpenAI-compatible server, set it up in Settings or with "larkcode config set models.all openai-compatible:<model>".`,
     );
   }
-  if (model !== undefined && model.trim() === "") throw new LarkCodeError("--model can't be empty");
+  if (model !== undefined && model.trim() === "") throw new LarkCodeError(t`--model can't be empty`);
   return parsed.data;
 }
 
 function providerRequiredMessage(got?: string): string {
-  const prefix = got === undefined ? "" : `${got} isn't a provider. `;
-  return (
-    `${prefix}Name a provider first: ${SetupProviderSchema.options.join(", ")} (--model picks one of its models, ` +
-    "--region china its mainland-China endpoint)."
-  );
+  const prefix = got === undefined ? "" : t`${got} isn't a provider. `;
+  return t`${prefix}Name a provider first: ${SetupProviderSchema.options.join(", ")} (--model picks one of its models, --region china its mainland-China endpoint).`;
 }
 
 /** `--region`: `global` (the default) or `china`, for a provider that has a mainland-China endpoint. */
 function parseRegion(value: string | undefined, provider: SetupProvider | undefined): Region | undefined {
   if (value === undefined) return undefined;
   const parsed = RegionSchema.safeParse(value);
-  if (!parsed.success) throw new LarkCodeError(`--region must be one of ${RegionSchema.options.join(", ")}`);
+  if (!parsed.success) throw new LarkCodeError(t`--region must be one of ${RegionSchema.options.join(", ")}`);
   if (!provider) throw new LarkCodeError(providerRequiredMessage());
   const regions = providerRegions(provider);
   if (parsed.data === "china" && !regions.includes("china")) {
     const withChina = SetupProviderSchema.options.filter((p) => providerRegions(p).includes("china"));
     throw new LarkCodeError(
-      `${provider} has one endpoint for everyone. --region china works with ${withChina.join(", ")}.`,
+      t`${provider} has one endpoint for everyone. --region china works with ${withChina.join(", ")}.`,
     );
   }
   return parsed.data;
@@ -340,6 +334,6 @@ function parseRegion(value: string | undefined, provider: SetupProvider | undefi
 function parseMode(value: string | undefined): Mode | undefined {
   if (value === undefined) return undefined;
   const parsed = ModeSchema.safeParse(value);
-  if (!parsed.success) throw new LarkCodeError(`--mode must be one of ${ModeSchema.options.join(", ")}`);
+  if (!parsed.success) throw new LarkCodeError(t`--mode must be one of ${ModeSchema.options.join(", ")}`);
   return parsed.data;
 }

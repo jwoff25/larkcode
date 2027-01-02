@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { t } from "@larkcode/i18n";
 import type { ChunkId, PlanChunk } from "@larkcode/schema";
 import { currentChunk } from "./chunk-state.js";
 import { type NextChunkOptions, nextChunk } from "./delivery.js";
@@ -31,14 +32,14 @@ export async function forwardToChunk(
 ): Promise<ForwardResult> {
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
-  await assertNotReadOnly(store, "go forward to a chunk");
+  await assertNotReadOnly(store, t`go forward to a chunk`);
   const git = new GitHelper(root, { signal: options.signal });
   const startPlan = await store.readPlan();
   const targetIndex = startPlan.chunks.findIndex((c) => c.id === chunkId);
   const start = currentChunk(startPlan, await store.readCursor());
   if (targetIndex <= start.index) {
     throw new LarkCodeError(
-      `Chunk ${chunkId} isn't after "${start.planChunk.title}", so there is nothing to go forward to.`,
+      t`Chunk ${chunkId} isn't after "${start.planChunk.title}", so there is nothing to go forward to.`,
     );
   }
   let moved = 0;
@@ -48,20 +49,19 @@ export async function forwardToChunk(
     if (index >= targetIndex || cursor.phase !== "AWAIT_DECISION" || planChunk.status !== "approved") {
       if (moved > 0) return { reached: planChunk, moved };
       throw new LarkCodeError(
-        `"${planChunk.title}" waits for your decision, so LarkCode can't go past it yet. Approve it first.`,
+        t`"${planChunk.title}" waits for your decision, so LarkCode can't go past it yet. Approve it first.`,
       );
     }
     if (await changedSinceApproval(git, planChunk.id)) {
       throw new LarkCodeError(
-        `You changed "${planChunk.title}" since you approved it. Approve it again to keep your change (the approved ` +
-          "chunks after it are then written again on top of it), or undo your change first.",
+        t`You changed "${planChunk.title}" since you approved it. Approve it again to keep your change (the approved chunks after it are then written again on top of it), or undo your change first.`,
       );
     }
     await approve(root, { now: options.now, signal: options.signal });
     const result = await nextChunk(root, options);
     if (result.done) {
       throw new LarkCodeError(
-        "Every remaining chunk was already in your code, so there was no chunk to go forward to.",
+        t`Every remaining chunk was already in your code, so there was no chunk to go forward to.`,
       );
     }
     moved++;

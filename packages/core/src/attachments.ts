@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { t } from "@larkcode/i18n";
 import type { MessageImage } from "@larkcode/providers";
 import {
   type ChatAttachment,
@@ -43,7 +44,9 @@ export async function saveChatAttachments(
   items: readonly (ChatAttachmentUpload | ChatAttachment)[],
 ): Promise<ChatAttachment[]> {
   if (items.length > MAX_CHAT_ATTACHMENTS) {
-    throw new LarkCodeError(`A message can carry at most ${MAX_CHAT_ATTACHMENTS} files; this one has ${items.length}.`);
+    throw new LarkCodeError(
+      t`A message can carry at most ${MAX_CHAT_ATTACHMENTS} files; this one has ${items.length}.`,
+    );
   }
   const files = items.map((item) => {
     if (!("data" in item)) return { attachment: item, bytes: undefined };
@@ -54,7 +57,7 @@ export async function saveChatAttachments(
   for (const { attachment } of files) if (attachment.kind === "text") textBytes += attachment.bytes;
   if (textBytes > MAX_TEXT_ATTACHMENTS_TOTAL_BYTES) {
     throw new LarkCodeError(
-      `The text files on this message add up to ${formatBytes(textBytes)}; the limit is ${formatBytes(MAX_TEXT_ATTACHMENTS_TOTAL_BYTES)}. Attach fewer or smaller files, or the parts that matter.`,
+      t`The text files on this message add up to ${formatBytes(textBytes)}; the limit is ${formatBytes(MAX_TEXT_ATTACHMENTS_TOTAL_BYTES)}. Attach fewer or smaller files, or the parts that matter.`,
     );
   }
   const uploads = files.flatMap(({ attachment, bytes }) => (bytes ? [{ attachment, bytes }] : []));
@@ -169,7 +172,7 @@ async function readSaved(projectRoot: string, attachment: ChatAttachment): Promi
   } catch (err) {
     if (!hasErrorCode(err, "ENOENT")) throw err;
     throw new LarkCodeError(
-      `The attached file \`${attachment.name}\` is no longer where LarkCode saved it (${path}). Attach it again.`,
+      t`The attached file \`${attachment.name}\` is no longer where LarkCode saved it (${path}). Attach it again.`,
       {
         cause: err,
       },
@@ -178,7 +181,7 @@ async function readSaved(projectRoot: string, attachment: ChatAttachment): Promi
   const hash = createHash("sha256").update(bytes).digest("hex");
   if (!attachment.id.startsWith(hash)) {
     throw new LarkCodeError(
-      `The attached file \`${attachment.name}\` (${path}) was changed after it was attached. Attach it again.`,
+      t`The attached file \`${attachment.name}\` (${path}) was changed after it was attached. Attach it again.`,
     );
   }
   return bytes;
@@ -192,7 +195,7 @@ export async function readChatImage(
   projectRoot: string,
   attachment: ChatAttachment,
 ): Promise<{ mediaType: ChatImageType; data: string }> {
-  if (attachment.kind !== "image") throw new LarkCodeError(`\`${attachment.name}\` is not an image.`);
+  if (attachment.kind !== "image") throw new LarkCodeError(t`\`${attachment.name}\` is not an image.`);
   const bytes = await readSaved(projectRoot, attachment);
   return { mediaType: attachment.mediaType, data: bytes.toString("base64") };
 }

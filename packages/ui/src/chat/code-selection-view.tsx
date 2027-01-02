@@ -1,9 +1,11 @@
-import { type CodeSelection, describeCodeSelection } from "@larkcode/schema";
+import { type Message, msg, t, textOf } from "@larkcode/i18n";
+import type { CodeSelection } from "@larkcode/schema";
+import { selectionLabel } from "../code-selection.js";
 
-const WHERE_SELECTED: Readonly<Record<CodeSelection["view"], string>> = {
-  file: "Selected in the file",
-  diff: "Selected in the chunk's diff",
-  terminal: "Selected in the terminal",
+const WHERE_SELECTED: Readonly<Record<CodeSelection["view"], Message>> = {
+  file: msg("Selected in the file"),
+  diff: msg("Selected in the chunk's diff"),
+  terminal: msg("Selected in the terminal"),
 };
 
 import { Close, Code, TerminalIcon } from "../icons.js";
@@ -13,11 +15,11 @@ import { Close, Code, TerminalIcon } from "../icons.js";
  * sent message, and on a message waiting to be resumed.
  */
 export function CodeSelectionView({ code, onRemove }: { code: CodeSelection; onRemove?: () => void }) {
-  const label = describeCodeSelection(code);
+  const label = selectionLabel(code);
   return (
     <div className="code-selection">
       <details>
-        <summary title={WHERE_SELECTED[code.view]}>
+        <summary title={textOf(WHERE_SELECTED[code.view])}>
           {code.view === "terminal" ? <TerminalIcon size={12} /> : <Code size={12} />}
           <span className="code-selection-name">
             {label.charAt(0).toUpperCase()}
@@ -30,7 +32,7 @@ export function CodeSelectionView({ code, onRemove }: { code: CodeSelection; onR
         <button
           type="button"
           className="ghost attachment-remove"
-          aria-label={`Don't ask about ${label}`}
+          aria-label={t`Don't ask about ${label}`}
           onClick={onRemove}
         >
           <Close size={12} />

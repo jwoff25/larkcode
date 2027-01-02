@@ -1,4 +1,6 @@
+import { t, textOf } from "@larkcode/i18n";
 import type { HarnessView, SessionView } from "@larkcode/rpc";
+import { MODE_LABELS } from "@larkcode/schema";
 import { type PointerEvent as ReactPointerEvent, useEffect, useMemo, useState } from "react";
 import { BirdLogo } from "./bird-logo.js";
 import { ChatPanel } from "./chat/chat-panel.js";
@@ -130,7 +132,7 @@ export function Workspace({ view, harness, scheme, onOpenApiKeys, onOpenSettings
           </div>
           <div className="header-status">
             {harness.request || harness.plan.chunks.length > 0 ? <StageBar harness={harness} /> : null}
-            <span className="badge">{harness.mode}</span>
+            <span className="badge">{textOf(MODE_LABELS[harness.mode])}</span>
           </div>
           <div className="header-actions">
             <LayoutMenu view={view} harness={harness} dock={dock} />
@@ -139,18 +141,18 @@ export function Workspace({ view, harness, scheme, onOpenApiKeys, onOpenSettings
               className="ghost"
               aria-pressed={terminal.isOpen === true}
               onClick={terminal.onToggle}
-              title="Show or hide the terminal (Ctrl+`)"
+              title={t`Show or hide the terminal (Ctrl+\`)`}
             >
               <TerminalIcon size={14} />
-              Terminal
+              {t`Terminal`}
             </button>
             <button type="button" className="ghost" onClick={onOpenSettings}>
               <Gear size={14} />
-              Settings…
+              {t`Settings…`}
             </button>
             <button type="button" className="ghost" onClick={onOpenApiKeys}>
               <Key size={14} />
-              API keys…
+              {t`API keys…`}
             </button>
           </div>
         </header>
@@ -161,7 +163,7 @@ export function Workspace({ view, harness, scheme, onOpenApiKeys, onOpenSettings
             className="splitter"
             role="separator"
             aria-orientation="vertical"
-            aria-label="Resize the chat"
+            aria-label={t`Resize the chat`}
             aria-valuenow={chatWidth}
             aria-valuemin={CHAT_MIN_WIDTH}
             aria-valuemax={CHAT_MAX_WIDTH}

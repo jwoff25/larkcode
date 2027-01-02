@@ -1,6 +1,7 @@
 import { mkdir, open, rm, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { t } from "@larkcode/i18n";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 
 /** A lock older than this was left by a process that died: nothing done under one takes this long. */
@@ -19,7 +20,7 @@ export async function withFileLock<T>(path: string, task: () => Promise<T>): Pro
   await mkdir(dirname(path), { recursive: true });
   const deadline = Date.now() + LOCK_WAIT_MS;
   while (!(await tryLock(lock))) {
-    if (Date.now() > deadline) throw new LarkCodeError(`${path} is in use by another LarkCode. Try again.`);
+    if (Date.now() > deadline) throw new LarkCodeError(t`${path} is in use by another LarkCode. Try again.`);
     if (await isStale(lock)) await rm(lock, { force: true });
     else await sleep(LOCK_POLL_MS);
   }

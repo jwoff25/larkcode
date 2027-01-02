@@ -1,3 +1,4 @@
+import { type Message, msg, t, textOf } from "@larkcode/i18n";
 import {
   type CommandApproval,
   DepthSchema,
@@ -9,6 +10,7 @@ import {
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { DialogBackdrop } from "./dialog-backdrop.js";
 import { FieldError, SelectField, TextField } from "./form-fields.js";
+import { rich } from "./rich.js";
 import { useSessionContext } from "./session-context.js";
 import { CommandApprovalSection } from "./settings-commands.js";
 import {
@@ -21,24 +23,25 @@ import {
   toSettingsForm,
   withModePreset,
 } from "./settings-form.js";
+import { LanguageSection } from "./settings-language.js";
 import { ModelsSection } from "./settings-models.js";
 import { TokenUsageSection } from "./settings-usage.js";
 
-const DEPTH_LABELS: Readonly<Record<SettingsForm["depth"], string>> = {
-  teach: "Teach: explain each chunk in depth",
-  brief: "Brief: short notes on what changed and why",
+const DEPTH_LABELS: Readonly<Record<SettingsForm["depth"], Message>> = {
+  teach: msg("Teach: explain each chunk in depth"),
+  brief: msg("Brief: short notes on what changed and why"),
 };
 
-const MODE_LABELS: Readonly<Record<SettingsForm["quizMode"], string>> = {
-  off: "Off",
-  optional: "Optional",
-  gated: "Required",
+const MODE_LABELS: Readonly<Record<SettingsForm["quizMode"], Message>> = {
+  off: msg("Off"),
+  optional: msg("Optional"),
+  gated: msg("Required"),
 };
 
-const PRESET_LABELS: Readonly<Record<SettingsForm["mode"], string>> = {
-  learn: "Learn: deep explanations, a quiz to pass before each next chunk",
-  pro: "Pro: short notes and fast approvals",
-  custom: "Custom: keep the settings below as they are",
+const PRESET_LABELS: Readonly<Record<SettingsForm["mode"], Message>> = {
+  learn: msg("Learn: deep explanations, a quiz to pass before each next chunk"),
+  pro: msg("Pro: short notes and fast approvals"),
+  custom: msg("Custom: keep the settings below as they are"),
 };
 
 type Props = {
@@ -136,9 +139,9 @@ export function SettingsDialog({ settings, onClose }: Props) {
   const messages = Object.values(errors);
   const problem =
     messages.length > 1
-      ? `Fix the ${messages.length} marked fields to save.`
+      ? t`Fix the ${messages.length} marked fields to save.`
       : messages[0]
-        ? `Not saved. ${messages[0]}`
+        ? t`Not saved. ${messages[0]}`
         : saveError;
   return (
     <DialogBackdrop canDismiss={!isSaving && !isEdited} onDismiss={onClose}>
@@ -151,16 +154,15 @@ export function SettingsDialog({ settings, onClose }: Props) {
         tabIndex={-1}
         onKeyDown={closeOnEscape}
       >
-        <h2 id={titleId}>Settings</h2>
-        <p className="muted">
-          Saved for this project only. Changes apply from the next step: the chunk on screen keeps the explanation it
-          has.
-        </p>
+        <h2 id={titleId}>{t`Settings`}</h2>
+        <p className="muted">{t`Saved for this project only. Changes apply from the next step: the chunk on screen keeps the explanation it has.`}</p>
         <form noValidate onSubmit={(event) => void submit(event)}>
+          <LanguageSection conversation={form.language} onConversationChange={(language) => update({ language })} />
+
           <fieldset>
-            <legend>Mode</legend>
+            <legend>{t`Mode`}</legend>
             <SelectField
-              label="Preset"
+              label={t`Preset`}
               value={form.mode}
               options={ModeSchema.options}
               labels={PRESET_LABELS}
@@ -169,13 +171,11 @@ export function SettingsDialog({ settings, onClose }: Props) {
                 if (mode.success) setForm((current) => withModePreset(current, mode.data));
               }}
             />
-            <p className="muted">
-              Choosing Learn or Pro fills in its explanations, quiz and chunk size below; change any of them after.
-            </p>
+            <p className="muted">{t`Choosing Learn or Pro fills in its explanations, quiz and chunk size below; change any of them after.`}</p>
           </fieldset>
 
           <fieldset>
-            <legend>Explanations</legend>
+            <legend>{t`Explanations`}</legend>
             {DepthSchema.options.map((depth) => (
               <label key={depth} className="radio">
                 <input
@@ -185,16 +185,16 @@ export function SettingsDialog({ settings, onClose }: Props) {
                   checked={form.depth === depth}
                   onChange={() => update({ depth })}
                 />
-                {DEPTH_LABELS[depth]}
+                {textOf(DEPTH_LABELS[depth])}
               </label>
             ))}
           </fieldset>
 
           <fieldset>
-            <legend>Quizzes and manual tests</legend>
+            <legend>{t`Quizzes and manual tests`}</legend>
             <div className="settings-grid">
               <SelectField
-                label="Quiz after each chunk"
+                label={t`Quiz after each chunk`}
                 value={form.quizMode}
                 options={QuizModeSchema.options}
                 labels={MODE_LABELS}
@@ -204,14 +204,14 @@ export function SettingsDialog({ settings, onClose }: Props) {
                 }}
               />
               <TextField
-                label="Pass mark (%)"
+                label={t`Pass mark (%)`}
                 value={form.passPercent}
                 inputMode="decimal"
                 error={errors.passPercent}
                 onChange={(passPercent) => update({ passPercent })}
               />
               <SelectField
-                label="Manual tests after each chunk"
+                label={t`Manual tests after each chunk`}
                 value={form.manualTestMode}
                 options={ManualTestModeSchema.options}
                 labels={MODE_LABELS}
@@ -221,28 +221,28 @@ export function SettingsDialog({ settings, onClose }: Props) {
                 }}
               />
             </div>
-            <p className="muted">Required means you pass the quiz, or check off every test, before approving.</p>
+            <p className="muted">{t`Required means you pass the quiz, or check off every test, before approving.`}</p>
           </fieldset>
 
           <fieldset>
-            <legend>Chunk size (lines added plus removed)</legend>
+            <legend>{t`Chunk size (lines added plus removed)`}</legend>
             <div className="settings-grid">
               <TextField
-                label="Aim for at least"
+                label={t`Aim for at least`}
                 value={form.targetMin}
                 inputMode="numeric"
                 error={errors.targetMin}
                 onChange={(targetMin) => update({ targetMin })}
               />
               <TextField
-                label="At most"
+                label={t`At most`}
                 value={form.targetMax}
                 inputMode="numeric"
                 error={errors.targetMax}
                 onChange={(targetMax) => update({ targetMax })}
               />
               <TextField
-                label="Boilerplate chunks at most"
+                label={t`Boilerplate chunks at most`}
                 value={form.boilerplateMax}
                 inputMode="numeric"
                 error={errors.boilerplateMax}
@@ -250,10 +250,7 @@ export function SettingsDialog({ settings, onClose }: Props) {
               />
             </div>
             {errors.budget ? <FieldError>{errors.budget}</FieldError> : null}
-            <p className="muted">
-              The plan is sized when it is written, so a new size suits the next plan best. A much smaller size can make
-              chunks of the current plan fail to fit.
-            </p>
+            <p className="muted">{t`The plan is sized when it is written, so a new size suits the next plan best. A much smaller size can make chunks of the current plan fail to fit.`}</p>
           </fieldset>
 
           <ModelsSection
@@ -270,36 +267,32 @@ export function SettingsDialog({ settings, onClose }: Props) {
           <CommandApprovalSection approval={approval} error={approvalError} onChange={setApproval} />
 
           <fieldset>
-            <legend>Check commands</legend>
-            <p className="muted">
-              Run in a temporary copy of the project to check the answer key and that every chunk builds. Typed as on a
-              command line, but run without a shell. The planner suggests them with the spec, and a new spec replaces
-              them.
-            </p>
+            <legend>{t`Check commands`}</legend>
+            <p className="muted">{t`Run in a temporary copy of the project to check the answer key and that every chunk builds. Typed as on a command line, but run without a shell. The planner suggests them with the spec, and a new spec replaces them.`}</p>
             <div className="settings-grid">
               <TextField
-                label="Setup command"
+                label={t`Setup command`}
                 value={form.checks.setup}
-                placeholder="such as npm install"
+                placeholder={t`such as npm install`}
                 error={errors["checks.setup"]}
                 onChange={(setup) => updateChecks({ setup })}
               />
               <TextField
-                label="Build command"
+                label={t`Build command`}
                 value={form.checks.build}
-                placeholder="such as npm run build"
+                placeholder={t`such as npm run build`}
                 error={errors["checks.build"]}
                 onChange={(build) => updateChecks({ build })}
               />
               <TextField
-                label="Test command"
+                label={t`Test command`}
                 value={form.checks.test}
-                placeholder="such as npm test"
+                placeholder={t`such as npm test`}
                 error={errors["checks.test"]}
                 onChange={(test) => updateChecks({ test })}
               />
               <TextField
-                label="Time limit per command (seconds)"
+                label={t`Time limit per command (seconds)`}
                 value={form.checks.timeoutSeconds}
                 inputMode="decimal"
                 placeholder="600"
@@ -307,23 +300,23 @@ export function SettingsDialog({ settings, onClose }: Props) {
                 onChange={(timeoutSeconds) => updateChecks({ timeoutSeconds })}
               />
               <TextField
-                label="Preview command"
+                label={t`Preview command`}
                 value={form.checks.previewCommand}
-                placeholder="such as npx vite --port {port} --strictPort"
+                placeholder={t`such as npx vite --port {port} --strictPort`}
                 error={errors["checks.previewCommand"]}
                 onChange={(previewCommand) => updateChecks({ previewCommand })}
               />
               <TextField
-                label="Preview page"
+                label={t`Preview page`}
                 value={form.checks.previewUrl}
-                placeholder="index.html, or http://localhost:{port}/"
+                placeholder={t`index.html, or http://localhost:{port}/`}
                 error={errors["checks.previewUrl"]}
                 onChange={(previewUrl) => updateChecks({ previewUrl })}
               />
               <TextField
-                label="Pictures command"
+                label={t`Pictures command`}
                 value={form.checks.pictures}
-                placeholder="such as cargo run --example pictures"
+                placeholder={t`such as cargo run --example pictures`}
                 error={errors["checks.pictures"]}
                 onChange={(pictures) => updateChecks({ pictures })}
               />
@@ -331,41 +324,28 @@ export function SettingsDialog({ settings, onClose }: Props) {
           </fieldset>
 
           <fieldset>
-            <legend>Design review</legend>
-            <p className="muted">
-              After each chunk that changes a web UI, LarkCode opens the preview page, screenshots it at desktop and
-              phone widths, checks contrast, tap targets and the design system, and has the planner model review the
-              screenshots. What they find goes back to the chunker once before you see the chunk. The planner model must
-              read images for the screenshot review. With this off, LarkCode still measures each page against the
-              design's mocks, which calls no model but the chunker to fix what differs. For a program with a window of
-              its own, the pictures command draws each screen as a PNG file in the folder LARKCODE_PICTURES names, and
-              the planner model compares those with the mocks.
-            </p>
+            <legend>{t`Design review`}</legend>
+            <p className="muted">{t`After each chunk that changes a web UI, LarkCode opens the preview page, screenshots it at desktop and phone widths, checks contrast, tap targets and the design system, and has the planner model review the screenshots. What they find goes back to the chunker once before you see the chunk. The planner model must read images for the screenshot review. With this off, LarkCode still measures each page against the design's mocks, which calls no model but the chunker to fix what differs. For a program with a window of its own, the pictures command draws each screen as a PNG file in the folder LARKCODE_PICTURES names, and the planner model compares those with the mocks.`}</p>
             <label className="radio">
               <input
                 type="checkbox"
                 checked={form.designReview}
                 onChange={(event) => update({ designReview: event.target.checked })}
               />
-              Screenshot and review UI chunks
+              {t`Screenshot and review UI chunks`}
             </label>
           </fieldset>
 
           <fieldset>
-            <legend>Writing chunks</legend>
-            <p className="muted">
-              A model that can use tools works on a chunk step by step: it reads the code it needs, makes its changes on
-              a copy, and builds and tests them until they pass. Any other model writes the chunk in one answer. The
-              logic review then has the planner model look for bugs and missed requirements, and the chunker fixes what
-              it finds before you see the chunk. It costs one more model call for each chunk.
-            </p>
+            <legend>{t`Writing chunks`}</legend>
+            <p className="muted">{t`A model that can use tools works on a chunk step by step: it reads the code it needs, makes its changes on a copy, and builds and tests them until they pass. Any other model writes the chunk in one answer. The logic review then has the planner model look for bugs and missed requirements, and the chunker fixes what it finds before you see the chunk. It costs one more model call for each chunk.`}</p>
             <label className="radio">
               <input
                 type="checkbox"
                 checked={form.chunkLoop}
                 onChange={(event) => update({ chunkLoop: event.target.checked })}
               />
-              Let models that can work step by step
+              {t`Let models that can work step by step`}
             </label>
             <label className="radio">
               <input
@@ -373,23 +353,20 @@ export function SettingsDialog({ settings, onClose }: Props) {
                 checked={form.chunkReview}
                 onChange={(event) => update({ chunkReview: event.target.checked })}
               />
-              Review each chunk's logic
+              {t`Review each chunk's logic`}
             </label>
           </fieldset>
 
           <fieldset>
-            <legend>Skills</legend>
-            <p className="muted">
-              The models that design and write code follow your AGENTS.md and CLAUDE.md files, and use your own skills
-              from .claude/skills, with these built-in ones after them.
-            </p>
+            <legend>{t`Skills`}</legend>
+            <p className="muted">{t`The models that design and write code follow your AGENTS.md and CLAUDE.md files, and use your own skills from .claude/skills, with these built-in ones after them.`}</p>
             <label className="radio">
               <input
                 type="checkbox"
                 checked={form.builtinSkills}
                 onChange={(event) => update({ builtinSkills: event.target.checked })}
               />
-              Use LarkCode's built-in skills (testing, debugging, security, API design, simplifying, docs and UI)
+              {t`Use LarkCode's built-in skills (testing, debugging, security, API design, simplifying, docs and UI)`}
             </label>
           </fieldset>
 
@@ -399,16 +376,11 @@ export function SettingsDialog({ settings, onClose }: Props) {
                 {problem}
               </p>
             ) : state.busy !== undefined ? (
-              <p className="muted footer-note">
-                LarkCode is still working ({state.busy}). You can save now; that step keeps the settings it started
-                with.
-              </p>
+              <p className="muted footer-note">{rich`LarkCode is still working (${state.busy}). You can save now; that step keeps the settings it started with.`}</p>
             ) : null}
-            <button type="button" onClick={onClose}>
-              Cancel
-            </button>
+            <button type="button" onClick={onClose}>{t`Cancel`}</button>
             <button type="submit" className="primary" disabled={isSaving}>
-              {isSaving ? "Saving…" : "Save"}
+              {isSaving ? t`Saving…` : t`Save`}
             </button>
           </div>
         </form>

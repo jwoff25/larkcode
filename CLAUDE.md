@@ -11,7 +11,9 @@ Instructions for coding agents (Claude Code and others) working in this repo. `A
 ## Project in one paragraph
 
 LarkCode is a TypeScript monorepo for an AI coding harness that plans a full solution privately, then delivers it in
-small chunks with explanations. Packages: `@larkcode/schema` (zod schemas for every state folder file),
+small chunks with explanations. Packages: `@larkcode/i18n` (the languages LarkCode's own text is shown in: the `t`, `msg`
+and `textOf` every package wraps its user-visible text with, and the Japanese catalogue in `src/ja/`; no Node or browser
+imports), `@larkcode/schema` (zod schemas for every state folder file),
 `@larkcode/providers` (the `ModelProvider` interface, Anthropic, OpenAI, Google, DeepSeek, Qwen, Kimi, GLM, MiniMax,
 Ollama and OpenAI-compatible adapters over the Vercel AI SDK, and `generateObject`, which validates model output with
 zod and retries with feedback), `@larkcode/core` (headless engine: state machine, the state folder's store, git
@@ -67,5 +69,7 @@ package).
 - Every model role has a zod output schema, validated with retry.
 - API keys are never stored in the state folder, logs or fixtures.
 - The UI package has no Electron imports.
+- Every text a user sees goes through `@larkcode/i18n` and has a Japanese translation (see "Text and languages" in the
+  coding rules); prompts for models stay in English.
 - Every behaviour change ships with tests; user-visible changes also update the manual test plan
   ([docs/MANUAL_TEST_PLAN.md](docs/MANUAL_TEST_PLAN.md)).

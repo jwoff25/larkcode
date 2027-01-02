@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { MockViewport } from "@larkcode/schema";
 import { useMemo, useState } from "react";
 import { type MockPicture, mockPicture, mockViews } from "./mock-render.js";
@@ -24,7 +25,7 @@ export function ScreenMock({ source, meta }: { source: string; meta?: string }) 
   return (
     <figure className="md-mock">
       {isBroken ? (
-        <p className="md-diagram-error">This mock couldn't be drawn, so its HTML is shown below.</p>
+        <p className="md-diagram-error">{t`This mock couldn't be drawn, so its HTML is shown below.`}</p>
       ) : (
         <div className="md-mock-views">
           {pictures.map(({ view, picture }) => (
@@ -33,7 +34,7 @@ export function ScreenMock({ source, meta }: { source: string; meta?: string }) 
         </div>
       )}
       <details className="md-diagram-source" open={isBroken}>
-        <summary>Mock HTML</summary>
+        <summary>{t`Mock HTML`}</summary>
         <pre className="md-code">{source}</pre>
       </details>
     </figure>
@@ -45,7 +46,7 @@ function MockView(props: { view: MockViewport; picture: MockPicture; onBroken: (
   const { view, picture, onBroken } = props;
   const { url, width, height } = picture;
   const [isFullSize, setFullSize] = useState(false);
-  const label = `${view.charAt(0).toUpperCase()}${view.slice(1)} mock of the screen`;
+  const label = t`${view.charAt(0).toUpperCase()}${view.slice(1)} mock of the screen`;
   return (
     <div className="md-mock-scroll">
       <button
@@ -54,7 +55,7 @@ function MockView(props: { view: MockViewport; picture: MockPicture; onBroken: (
         style={isFullSize ? undefined : { maxWidth: FIT_WIDTH[view] ?? width }}
         onClick={() => setFullSize((full) => !full)}
         aria-pressed={isFullSize}
-        title={isFullSize ? "Fit to the panel" : "Show at full size"}
+        title={isFullSize ? t`Fit to the panel` : t`Show at full size`}
       >
         {/* Inside an SVG, so that the page keeps its own window size however small it is drawn: as a plain image, its
             media queries would go by the size on screen, and a desktop mock in a narrow panel would show a phone's. */}

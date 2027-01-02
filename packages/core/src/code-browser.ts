@@ -1,6 +1,7 @@
 import type { Stats } from "node:fs";
 import { lstat, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { t } from "@larkcode/i18n";
 import type { MarginNote } from "@larkcode/schema";
 import { isBinaryContent } from "./binary-content.js";
 import { hideIfEnvFile } from "./env-files.js";
@@ -71,7 +72,7 @@ export async function readBrowsableFile(
     !isPrivatePath(path) && (await new GitHelper(root, { signal: options.signal }).listFiles()).includes(path);
   // lstat: a symbolic link could point outside the project, so links are never shown.
   const info = listed ? await lstatOrUndefined(absolute) : undefined;
-  if (!info?.isFile()) throw new LarkCodeError(`${path} isn't a project file LarkCode can show.`);
+  if (!info?.isFile()) throw new LarkCodeError(t`${path} isn't a project file LarkCode can show.`);
   if (info.size > MAX_BROWSE_FILE_BYTES) return { path, content: null, notes: [], summary: null };
   // Hidden here too: what the user selects in the Code panel can go to a model.
   const content = await hideIfEnvFile(root, path, await readFile(absolute, "utf8"));

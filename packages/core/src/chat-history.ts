@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import { estimateTokens, type ModelProvider } from "@larkcode/providers";
 import { type Chat, type ChatSummary, type ChatTurn, MAX_CHAT_SUMMARY, type Role } from "@larkcode/schema";
 import { narrate } from "./activity.js";
@@ -132,7 +133,7 @@ export async function loadConversation(options: LoadConversationOptions): Promis
   const through = lastOlder?.id ?? summary?.through;
   if (through === undefined) return whole;
   narrate(
-    "This conversation is getting long, so I'm summarizing the older messages to make room. They stay in the chat for you.",
+    t`This conversation is getting long, so I'm summarizing the older messages to make room. They stay in the chat for you.`,
   );
   try {
     const text = await saveSummary(options, {
@@ -143,7 +144,7 @@ export async function loadConversation(options: LoadConversationOptions): Promis
     return { summary: text, recent: kept };
   } catch (err) {
     if (signal?.aborted || !(err instanceof LarkCodeError)) throw err;
-    narrate(`I couldn't summarize them, so I'm answering without the oldest ones this time. ${err.message}`);
+    narrate(t`I couldn't summarize them, so I'm answering without the oldest ones this time. ${err.message}`);
     const room = limit * SUMMARY_SHARE;
     return { summary: summary && clipToTokens(summary.text, room), recent: kept };
   }

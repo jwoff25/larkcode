@@ -11,10 +11,12 @@ import {
   type PageRenderer,
   type UserKeyStore,
 } from "@larkcode/core";
+import { t } from "@larkcode/i18n";
 import type { ModelProvider } from "@larkcode/providers";
 import type { MethodHandlers, RpcServer, SessionView } from "@larkcode/rpc";
 import type { Role } from "@larkcode/schema";
 import type { ApiKeyStore } from "./api-key-store.js";
+import type { AppLanguageSetting } from "./app-language.js";
 import { createApiKeyHandlers, createLayoutFileHandlers, type LayoutFileDialogs, modelEnv } from "./app-settings.js";
 import { createChatGptHandlers } from "./chatgpt-settings.js";
 import { createGitHubHandlers } from "./github-settings.js";
@@ -26,6 +28,8 @@ import { createTerminalHost, type SpawnPty } from "./terminal-host.js";
 
 /** What one window needs from its host. */
 export interface WindowSessionOptions {
+  /** The system language; shared by all windows. */
+  language: Pick<AppLanguageSetting, "view" | "choose">;
   notify: RpcServer["notify"];
   /** Called when a step the user started begins. */
   onStart?: () => void;
@@ -193,7 +197,7 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
   };
 
   const current = (): SessionHandlers => {
-    if (!service) throw new LarkCodeError("Open a project first.");
+    if (!service) throw new LarkCodeError(t`Open a project first.`);
     return service.handlers;
   };
 
@@ -215,23 +219,25 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
       baseEnv: options.env,
       permissionsFile: options.permissionsFile ?? defaultPermissionsFile(options.env),
       projectRoot: () => projectRoot,
-      chooseFolder: () => options.chooseFolder("Attach a folder to the chat"),
+      chooseFolder: () => options.chooseFolder(t`Attach a folder to the chat`),
       ...(options.fetch ? { fetch: options.fetch } : {}),
     }),
+    "app.language": async () => options.language.view(),
+    "app.setLanguage": ({ setting }) => options.language.choose(setting),
     "app.listRecentProjects": () => options.recents.read(),
     "app.currentProject": async () => {
       await hostOpening;
       return service ? service.handlers["session.getView"]({}) : null;
     },
     "app.chooseProject": async ({ inThisWindow }) => {
-      const folder = await options.chooseFolder("Open a project");
+      const folder = await options.chooseFolder(t`Open a project`);
       if (folder === undefined) return null;
       return openProject(folder, inThisWindow ? "replace" : "newWindow");
     },
     "app.openProject": async ({ path }) => {
       const recent = await options.recents.read();
       if (!recent.some((project) => project.path === resolve(path))) {
-        throw new LarkCodeError(`${APP_NAME} only opens projects you chose. Use Open Project… to pick ${path}.`);
+        throw new LarkCodeError(t`${APP_NAME} only opens projects you chose. Use Open Project… to pick ${path}.`);
       }
       return openProject(path);
     },
@@ -283,7 +289,7 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
     // it alone, as it leaves the user's editor alone.
     "terminal.list": async () => (projectRoot === undefined ? [] : terminal.list(projectRoot)),
     "terminal.open": async (params) => {
-      if (projectRoot === undefined) throw new LarkCodeError("Open a project first.");
+      if (projectRoot === undefined) throw new LarkCodeError(t`Open a project first.`);
       return terminal.open({ cwd: projectRoot, ...params });
     },
     "terminal.write": async ({ terminalId, data }) => {
@@ -321,7 +327,7 @@ async function requireFolder(path: string): Promise<void> {
     if ((await stat(path)).isDirectory()) return;
   } catch (err) {
     if (!hasErrorCode(err, "ENOENT")) throw err;
-    throw new LarkCodeError(`${path} doesn't exist. Choose another folder.`, { cause: err });
+    throw new LarkCodeError(t`${path} doesn't exist. Choose another folder.`, { cause: err });
   }
-  throw new LarkCodeError(`${path} is a file, not a folder. Choose a project folder.`);
+  throw new LarkCodeError(t`${path} is a file, not a folder. Choose a project folder.`);
 }

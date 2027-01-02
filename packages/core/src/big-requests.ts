@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { t } from "@larkcode/i18n";
 import type { ModelProvider } from "@larkcode/providers";
 import {
   type BigRequest,
@@ -13,6 +14,7 @@ import {
 } from "@larkcode/schema";
 import { loadChatAttachments, withAttachments } from "./attachments.js";
 import { chunkIdAt, smallChangeOf } from "./chunk-plan.js";
+import { conversationLanguage } from "./document-language.js";
 import { errorMessage, LarkCodeError } from "./errors.js";
 import { withFileLock } from "./file-lock.js";
 import { moveTo, type SessionOptions } from "./phases.js";
@@ -62,9 +64,9 @@ const UNDRAFTED = { addition: null, feedback: null, isApproved: false, problem: 
  */
 export async function saveBigRequest(projectRoot: string, asked: NewBigRequest): Promise<WaitingBigRequest> {
   const store = new HarnessStore(resolve(projectRoot));
-  await assertNotReadOnly(store, "save a request for later");
+  await assertNotReadOnly(store, t`save a request for later`);
   const request = asked.request.trim();
-  if (!request) throw new LarkCodeError("Say what to build, so LarkCode can save it.");
+  if (!request) throw new LarkCodeError(t`Say what to build, so LarkCode can save it.`);
   const title = (asked.title.trim() || (request.split("\n")[0] ?? "")).slice(0, MAX_BIG_REQUEST_TITLE).trim();
   let saved: BigRequest | undefined;
   await updateBigRequests(store, (requests) => {
@@ -122,7 +124,7 @@ export async function changeBigRequest(
 ): Promise<WaitingBigRequest> {
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
-  await assertNotReadOnly(store, "change a saved request");
+  await assertNotReadOnly(store, t`change a saved request`);
   const hasPlan = await hasOpenPlan(store);
   let found: WaitingBigRequest | undefined;
   await updateBigRequests(store, (requests) =>
@@ -132,7 +134,7 @@ export async function changeBigRequest(
       return change.type === "remove" ? [] : [changed(found, change, hasPlan)];
     }),
   );
-  if (!found) throw new LarkCodeError("That request is no longer waiting.");
+  if (!found) throw new LarkCodeError(t`That request is no longer waiting.`);
   return found;
 }
 
@@ -144,16 +146,16 @@ function changed(
   switch (change.type) {
     case "place":
       if (change.place === "this-plan" && !hasPlan) {
-        throw new LarkCodeError("There is no plan to add it to, so it can only be a plan of its own.");
+        throw new LarkCodeError(t`There is no plan to add it to, so it can only be a plan of its own.`);
       }
       return { ...request, place: change.place, ...UNDRAFTED };
     case "edit":
       return { ...request, title: change.title.trim(), request: change.request.trim(), ...UNDRAFTED };
     case "approve":
-      if (state !== "review") throw new LarkCodeError("Its change to the plan isn't ready to approve.");
+      if (state !== "review") throw new LarkCodeError(t`Its change to the plan isn't ready to approve.`);
       return { ...request, isApproved: true };
     case "revise":
-      if (state !== "review") throw new LarkCodeError("Its change to the plan isn't ready to change.");
+      if (state !== "review") throw new LarkCodeError(t`Its change to the plan isn't ready to change.`);
       return { ...request, feedback: change.feedback.trim() };
   }
 }
@@ -217,6 +219,7 @@ export async function draftBigRequest(
       lld,
       plan,
       budget: config.budget,
+      language: conversationLanguage(config),
       ...(previous && feedback !== null ? { revision: { previous, feedback } } : {}),
       ...options,
     });
@@ -258,15 +261,17 @@ export async function addApprovedRequests(projectRoot: string, options: SessionO
   const added: AddedRequest[] = [];
   for (const { id, title, request, addition } of approved) {
     if (addition === null) continue;
-    const [plan, cursor, spec, lld] = await Promise.all([
+    const [plan, cursor, spec, lld, config] = await Promise.all([
       store.readPlan(),
       store.readCursor(),
       store.readText(HARNESS_FILES.spec),
       store.readLld(),
+      store.readConfig(),
     ]);
+    const language = conversationLanguage(config);
     const merged = withChunks(plan, cursor, addition.chunks, addition.before);
-    await store.writeText(HARNESS_FILES.spec, withAddition(spec, title, addition.hld, request));
-    await store.writeText(HARNESS_FILES.lld, withAddition(lld, title, addition.lld));
+    await store.writeText(HARNESS_FILES.spec, withAddition(spec, title, addition.hld, { request, language }));
+    await store.writeText(HARNESS_FILES.lld, withAddition(lld, title, addition.lld, { language }));
     if (merged) {
       await store.writePlan(merged.plan);
       added.push({ title, chunks: merged.added, before: merged.before });

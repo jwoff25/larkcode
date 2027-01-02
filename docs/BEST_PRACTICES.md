@@ -290,6 +290,18 @@ changes affect, `pnpm test` all of them.
 - Test with Testing Library from the user's point of view: query by role and label (`getByRole("button", { name:
   "Approve" })`), use `user-event`, avoid test ids unless there's no accessible alternative.
 
+### Text and languages
+
+- Wrap every text a user reads: t`Approved **${title}**.`, or `rich` in the UI for a text with elements in it. Write
+  whole sentences; other languages put the words in another order.
+- A constant can't be translated when the module loads: use `msg("...")` and `textOf` where it is shown.
+- Text in a document that follows the project's conversation language uses a tag named `say`, from
+  `translator(language)`.
+- Add the Japanese to `packages/i18n/src/ja/` in the same change (`ja.test.ts` lists what is missing). です・ます in
+  sentences, short noun phrases on buttons. A sentence that names a `larkcode` command stands on its own, as the app
+  leaves it out.
+- Don't translate what models or programs read: prompts, tool results, ids, logs. Never branch on a translated text.
+
 ## 13. Performance
 
 - Measure before optimising; optimise the hot path only. Readability wins elsewhere.
@@ -359,6 +371,7 @@ Copy into a PR or use when reviewing a branch.
 
 - [ ] New behaviour tested; bug fixes have a regression test
 - [ ] Tests deterministic, behaviour-focused, with specific assertions; no skipped tests
+- [ ] Every text a user reads is wrapped for translation, and has its Japanese
 - [ ] Manual test plan updated for user-visible changes
 - [ ] Docs and TSDoc updated
 - [ ] `pnpm lint && pnpm build && pnpm typecheck && pnpm test:changed` pass

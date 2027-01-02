@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import {
   estimateRequestTokens,
   estimateSchemaTokens,
@@ -120,9 +121,5 @@ export async function checkPromptFits(
 
 /** What to do about a prompt that is too long, for the user. */
 export function contextHint({ model, promptTokens, maxContext }: PromptOverflow): string {
-  return (
-    `This request is about ${formatTokens(promptTokens)} tokens, which leaves too little of ${modelName(model)}'s ` +
-    `${formatTokens(maxContext)} context window for its reply, so it may miss some of it. If the model can take more, ` +
-    "raise its context size in Settings; otherwise choose a model with a larger one."
-  );
+  return t`This request is about ${formatTokens(promptTokens)} tokens, which leaves too little of ${modelName(model)}'s ${formatTokens(maxContext)} context window for its reply, so it may miss some of it. If the model can take more, raise its context size in Settings; otherwise choose a model with a larger one.`;
 }

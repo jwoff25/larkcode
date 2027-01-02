@@ -2,10 +2,11 @@ import type { ChildProcess } from "node:child_process";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { t } from "@larkcode/i18n";
 import { type Checks, type Command, type Config, isTestFile } from "@larkcode/schema";
 import { formatDuration, narrate, reportActivity, trackActivity, uniqueActivityKey } from "./activity.js";
 import { fillEnvValues, isEnvFile, readUserFile } from "./env-files.js";
-import { hasErrorCode, LarkCodeError } from "./errors.js";
+import { CommandNotStartedError, hasErrorCode } from "./errors.js";
 import { lockUpdatingInstall } from "./frozen-install.js";
 import { isLockfile } from "./generated-files.js";
 import { type FileContent, GitHelper } from "./git.js";
@@ -137,7 +138,7 @@ async function runOrMissing(
   try {
     return await worktree.runCommandAt(sha, command);
   } catch (err) {
-    if (err instanceof LarkCodeError && err.message.startsWith("Could not run")) return undefined;
+    if (err instanceof CommandNotStartedError) return undefined;
     throw err;
   }
 }
@@ -181,7 +182,7 @@ export function rememberingRuns(
       const failed = result && ({ ok: false, step: "test", command, result } as const);
       if (!failed || result.timedOut || couldNotRunHere(result.output) || isEnvironmentFailure(failed)) {
         narrate(
-          `I couldn't try \`${command.join(" ")}\` in the copy LarkCode checks the chunk in, so run it yourself.`,
+          t`I couldn't try \`${command.join(" ")}\` in the copy LarkCode checks the chunk in, so run it yourself.`,
         );
         continue;
       }
@@ -202,7 +203,7 @@ export function rememberingRuns(
     const again = await worktree.runAgain(sha, ["test"]);
     if (!again.ok) return outcome;
     const onceFailed = lines[0] ?? "";
-    narrate(`A test failed once and passed when run again, so it depends on timing or on another test: ${onceFailed}`);
+    narrate(t`A test failed once and passed when run again, so it depends on timing or on another test: ${onceFailed}`);
     return { ok: true, passed: [...steps], skipped: [], onceFailed };
   };
 
@@ -431,15 +432,14 @@ function abortError(signal: AbortSignal | undefined): Error {
   return error;
 }
 
-function cannotStart(program: string, cause: unknown): LarkCodeError {
+function cannotStart(program: string, cause: unknown): CommandNotStartedError {
   const reason = hasErrorCode(cause, "ENOENT")
-    ? "it was not found"
+    ? t`it was not found`
     : cause instanceof Error
       ? cause.message
       : String(cause);
-  return new LarkCodeError(
-    `Could not run "${program}" (${reason}). Check that it is installed and on PATH, or change the project's ` +
-      "check commands in Settings.",
+  return new CommandNotStartedError(
+    t`Could not run "${program}" (${reason}). Check that it is installed and on PATH, or change the project's check commands in Settings.`,
     { cause },
   );
 }
@@ -484,7 +484,7 @@ export type CheckOutcome =
  * were never installed. Asking a model for different code can't fix these.
  */
 const ENVIRONMENT_FAILURE_PATTERN =
-  /command not found|is not recognized as an internal or external command|spawn ENOENT|node_modules missing|did you mean to install|Could not run "|No module named|cannot find (?:the )?(?:path|program)/i;
+  /command not found|is not recognized as an internal or external command|spawn ENOENT|node_modules missing|did you mean to install|No module named|cannot find (?:the )?(?:path|program)/i;
 
 /** Whether a failed check looks like a missing tool or uninstalled dependencies rather than broken code. */
 export function isEnvironmentFailure(outcome: Extract<CheckOutcome, { ok: false }>): boolean {
@@ -503,7 +503,7 @@ export async function runChecks(
   try {
     return await worktree.run(sha, steps);
   } catch (err) {
-    if (!(err instanceof LarkCodeError) || !err.message.startsWith("Could not run")) throw err;
+    if (!(err instanceof CommandNotStartedError)) throw err;
     const step = steps.find((s) => worktree.commandFor(s) !== undefined) ?? steps[0] ?? "build";
     return {
       ok: false,
@@ -527,8 +527,8 @@ export function failureSummary(outcome: Extract<CheckOutcome, { ok: false }>): s
     linesOf(outcome.result)[0] ??
     lines.find((line) => /error|not found|cannot|failed|missing|ENOENT/i.test(line)) ??
     lines.at(-1);
-  const how = outcome.result.timedOut ? "timed out" : `failed (exit code ${outcome.result.exitCode})`;
-  return `The ${outcome.step} command \`${outcome.command.join(" ")}\` ${how}${error ? `: ${error}` : ""}`;
+  const how = outcome.result.timedOut ? t`timed out` : t`failed (exit code ${String(outcome.result.exitCode)})`;
+  return t`The ${outcome.step} command \`${outcome.command.join(" ")}\` ${how}${error ? `: ${error}` : ""}`;
 }
 
 /**
@@ -716,7 +716,7 @@ export class CheckWorktree {
       const startedAt = Date.now();
       const key = uniqueActivityKey("check");
       const shown = `\`${command.join(" ")}\``;
-      reportActivity({ key, message: `Running ${shown} (${step})...` });
+      reportActivity({ key, message: t`Running ${shown} (${step})...` });
       const run = (toRun: Command) =>
         runCommand(toRun, {
           cwd: dir,
@@ -731,7 +731,7 @@ export class CheckWorktree {
       // `npm ci` refuses a manifest that its lockfile doesn't match yet, and only LarkCode may write the lockfile.
       if (result.exitCode !== 0 && updating !== undefined) result = await run(updating);
       const ms = Date.now() - startedAt;
-      reportActivity({ key, message: `${shown} ${checkResultText(result)} in ${formatDuration(ms)}`, done: true });
+      reportActivity({ key, message: t`${shown} ${checkResultText(result)} in ${formatDuration(ms)}`, done: true });
       await this.options.onRun?.({ step, ms, result });
       if (result.exitCode !== 0) return { ok: false, step, command, result };
       if (step === "setup") {
@@ -797,7 +797,7 @@ export class CheckWorktree {
     const cwd = await this.prepare(sha);
     const { env, onTrial } = this.options;
     const guarded = trial ? await sandboxed(command, { dir: this.dir ?? cwd, project: this.git.cwd }) : command;
-    const result = await trackActivity(`Running \`${command.join(" ")}\``, () =>
+    const result = await trackActivity(t`Running \`${command.join(" ")}\``, () =>
       runCommand(guarded, {
         cwd,
         env: { ...CHECK_ENV, ...env },
@@ -820,7 +820,7 @@ export class CheckWorktree {
   ): Promise<CommandResult> {
     const cwd = await this.prepare(sha);
     const { checks } = this.options;
-    return trackActivity(`Running \`${command.join(" ")}\``, () =>
+    return trackActivity(t`Running \`${command.join(" ")}\``, () =>
       runCommand(command, {
         cwd,
         env: { ...CHECK_ENV, ...this.options.env, ...env },
@@ -941,8 +941,8 @@ export async function newTestFailure(
 
 /** How a check command ended, for a progress line: "passed", "failed (exit code 1)", "timed out". */
 export function checkResultText(result: CommandResult): string {
-  if (result.timedOut) return "timed out";
-  return result.exitCode === 0 ? "passed" : `failed (exit code ${result.exitCode})`;
+  if (result.timedOut) return t`timed out`;
+  return result.exitCode === 0 ? t`passed` : t`failed (exit code ${String(result.exitCode)})`;
 }
 
 function definedEntries(env: Readonly<Record<string, string | undefined>>): Record<string, string> {

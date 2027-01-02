@@ -169,6 +169,11 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
     "app.removeApiKey": vi.fn(async () => API_KEYS),
     "app.exportLayout": vi.fn(async () => ({ path: null })),
     "app.importLayout": vi.fn(async () => null),
+    "app.language": vi.fn(async () => ({ setting: null, language: "en" as const })),
+    "app.setLanguage": vi.fn(async ({ setting }: { setting: "en" | "ja" | null }) => ({
+      setting,
+      language: setting ?? ("en" as const),
+    })),
     "app.chatGptStatus": vi.fn(async () => CHATGPT_STATUS),
     "app.signInToChatGpt": vi.fn(async () => ({ isSignedIn: true, email: "jo@example.com" })),
     "app.cancelChatGptSignIn": vi.fn(async () => null),

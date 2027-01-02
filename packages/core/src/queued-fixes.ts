@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { t } from "@larkcode/i18n";
 import type { ModelProvider } from "@larkcode/providers";
 import {
   type Cursor,
@@ -66,13 +67,13 @@ export async function queueFix(
   { request, change, estimatedLines, place }: FixRequest,
 ): Promise<QueuedFix> {
   const store = new HarnessStore(resolve(projectRoot));
-  await assertNotReadOnly(store, "add a fix to the plan");
-  requirePhase(await store.readCursor(), QUEUE_FIX_PHASES, "add a fix to the plan");
+  await assertNotReadOnly(store, t`add a fix to the plan`);
+  requirePhase(await store.readCursor(), QUEUE_FIX_PHASES, t`add a fix to the plan`);
   if (!isJustInTime(await store.readAnswerKey())) {
-    throw new LarkCodeError("This plan's code was written ahead of time, so it can't take a new chunk.");
+    throw new LarkCodeError(t`This plan's code was written ahead of time, so it can't take a new chunk.`);
   }
   const asked = request.trim();
-  if (!asked) throw new LarkCodeError("Say what to fix, so LarkCode can plan it.");
+  if (!asked) throw new LarkCodeError(t`Say what to fix, so LarkCode can plan it.`);
   const plan = await store.readPlan();
   const details = { title: change?.title.trim() || titleFrom(asked), request: asked, change: change ?? null };
   let queued: QueuedFix | undefined;
@@ -137,7 +138,7 @@ export function readyFixes(waiting: readonly WaitingFix[]): WaitingFix[] {
  */
 export async function placeFix(projectRoot: string, id: string, place: FixPlace): Promise<string> {
   const store = new HarnessStore(resolve(projectRoot));
-  await assertNotReadOnly(store, "move a fix");
+  await assertNotReadOnly(store, t`move a fix`);
   const [plan, cursor, { fixes }] = await Promise.all([store.readPlan(), store.readCursor(), store.readQueuedFixes()]);
   const queued = fixes.find((fix) => fix.id === id);
   if (queued) {
@@ -145,7 +146,7 @@ export async function placeFix(projectRoot: string, id: string, place: FixPlace)
     return queued.title;
   }
   const chunk = addedFixWaiting(plan, cursor, id);
-  if (!chunk?.addedFix) throw new LarkCodeError("That fix is no longer waiting.");
+  if (!chunk?.addedFix) throw new LarkCodeError(t`That fix is no longer waiting.`);
   const { id: _id, ...planned } = chunk;
   const moved: QueuedFix = {
     id: nextFixId(plan, fixes),

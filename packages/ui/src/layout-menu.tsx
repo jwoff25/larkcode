@@ -1,3 +1,4 @@
+import { t, textOf } from "@larkcode/i18n";
 import type { HarnessView, SessionView } from "@larkcode/rpc";
 import { type LayoutPreset, LayoutPresetSchema } from "@larkcode/schema";
 import { useEffect, useId, useRef, useState } from "react";
@@ -35,23 +36,23 @@ export function LayoutMenu({ view, harness, dock }: { view: SessionView; harness
     if (!parsed.success) return;
     const preset: LayoutPreset = parsed.data;
     dock.show({ preset });
-    void controls.run("Saving the layout", "session.saveLayout", { layout: { preset } });
+    void controls.run(t`Saving the layout`, "session.saveLayout", { layout: { preset } });
   };
 
   const saveToProject = () => {
     if (!api) return;
     const layout = { preset: "custom" as const, dock: currentDock(api) };
     dock.show(layout);
-    void controls.run("Saving the layout", "session.saveLayout", { layout });
+    void controls.run(t`Saving the layout`, "session.saveLayout", { layout });
   };
 
   const exportLayout = async () => {
     if (!api) return;
     const result = await controls.request("app.exportLayout", {
-      name: `${view.projectName} layout`,
+      name: t`${view.projectName} layout`,
       dock: currentDock(api),
     });
-    if (result?.path) controls.showNotice(`Exported the layout to ${result.path}.`);
+    if (result?.path) controls.showNotice(t`Exported the layout to ${result.path}.`);
   };
 
   const importLayout = async () => {
@@ -59,7 +60,7 @@ export function LayoutMenu({ view, harness, dock }: { view: SessionView; harness
     if (!file) return;
     const layout = { preset: "custom" as const, dock: file.dock };
     if (!dock.show(layout)) return;
-    await controls.run("Saving the layout", "session.saveLayout", { layout });
+    await controls.run(t`Saving the layout`, "session.saveLayout", { layout });
   };
 
   return (
@@ -75,12 +76,12 @@ export function LayoutMenu({ view, harness, dock }: { view: SessionView; harness
         }}
       >
         <Layout size={14} />
-        Layout
+        {t`Layout`}
         <ChevronDown size={11} />
       </button>
       {isOpen ? (
         <div className="popover layout-popover" id={menuId}>
-          <label htmlFor={selectId}>Panel layout</label>
+          <label htmlFor={selectId}>{t`Panel layout`}</label>
           <select
             id={selectId}
             value={current}
@@ -89,21 +90,15 @@ export function LayoutMenu({ view, harness, dock }: { view: SessionView; harness
           >
             {LayoutPresetSchema.options.map((preset) => (
               <option key={preset} value={preset}>
-                {PRESET_LABELS[preset]}
+                {textOf(PRESET_LABELS[preset])}
               </option>
             ))}
-            {current === PROJECT_LAYOUT ? <option value={PROJECT_LAYOUT}>Project layout</option> : null}
+            {current === PROJECT_LAYOUT ? <option value={PROJECT_LAYOUT}>{t`Project layout`}</option> : null}
           </select>
-          <button type="button" disabled={isBusy || !api} onClick={saveToProject}>
-            Save to project
-          </button>
+          <button type="button" disabled={isBusy || !api} onClick={saveToProject}>{t`Save to project`}</button>
           <div className="popover-row">
-            <button type="button" disabled={isBusy || !api} onClick={() => void exportLayout()}>
-              Export…
-            </button>
-            <button type="button" disabled={isBusy || !api} onClick={() => void importLayout()}>
-              Import…
-            </button>
+            <button type="button" disabled={isBusy || !api} onClick={() => void exportLayout()}>{t`Export…`}</button>
+            <button type="button" disabled={isBusy || !api} onClick={() => void importLayout()}>{t`Import…`}</button>
           </div>
         </div>
       ) : null}

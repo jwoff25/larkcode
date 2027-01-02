@@ -1,3 +1,4 @@
+import { type Message, msg } from "@larkcode/i18n";
 import { type EditCategory, EditCategorySchema, type Hunk, HunkIdSchema, type PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import { refineUniquePaths } from "./file-content.js";
@@ -281,12 +282,12 @@ function cut(patch: string): string {
 }
 
 /** Plain-language names of the categories, for questions and the CLI. */
-export const CATEGORY_NAMES: Readonly<Record<EditCategory, string>> = {
-  partial: "unfinished work on this chunk",
-  bug: "a bug",
-  style: "a style preference",
-  "early-work": "work from a later chunk",
-  "direction-change": "a change of direction",
+export const CATEGORY_NAMES: Readonly<Record<EditCategory, Message>> = {
+  partial: msg("unfinished work on this chunk"),
+  bug: msg("a bug"),
+  style: msg("a style preference"),
+  "early-work": msg("work from a later chunk"),
+  "direction-change": msg("a change of direction"),
 };
 
 /** Every category a user can answer with. */

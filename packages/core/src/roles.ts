@@ -1,3 +1,4 @@
+import { t, textOf } from "@larkcode/i18n";
 import {
   type CreateProviderOptions,
   createProvider,
@@ -8,7 +9,7 @@ import {
   StructuredOutputError,
   withPerCallText,
 } from "@larkcode/providers";
-import type { Config, ModelRef, Role } from "@larkcode/schema";
+import { type Config, type ModelRef, ROLE_LABELS, type Role } from "@larkcode/schema";
 import { ChatGptAccount, defaultChatGptFile } from "./chatgpt-account.js";
 import { promptAllowance, windowScale } from "./context-window.js";
 import { type EndpointTrust, gateProvider, keyedEndpoint } from "./endpoint-trust.js";
@@ -101,9 +102,7 @@ export function providerForRole(config: Config, role: Role, options: RoleProvide
   const ref = config.models[role];
   if (!ref) {
     throw new LarkCodeError(
-      `No model is set for the ${role} role. Run "larkcode models anthropic" (or another provider, such as openai, deepseek or ollama) to use ` +
-        `one provider for every role, choose models in the desktop app's Settings, or add one under "models" in ` +
-        `the project's config.json.`,
+      t`No model is set for the ${textOf(ROLE_LABELS[role])} role. Run "larkcode models anthropic" (or another provider, such as openai, deepseek or ollama) to use one provider for every role, choose models in the desktop app's Settings, or add one under "models" in the project's config.json.`,
     );
   }
   return createProviderOrExplain(withRoleThinking(ref, role), options);

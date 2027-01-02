@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { readlink, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
+import { t } from "@larkcode/i18n";
 import { fileKind } from "@larkcode/schema";
 import { z } from "zod";
 import { isInside } from "./command-files.js";
@@ -211,12 +212,8 @@ export function restartNotice(
     (top) => top.startedBy === undefined && withDescendants(top, running).every((part) => isOld(part)),
   );
   if (app === undefined) return undefined;
-  const where = app.terminal === undefined ? "" : ` in ${app.terminal}`;
-  return (
-    `Your app was already running before this change: \`${shownCommand(app.command)}\`${where}, started ` +
-    `${ago(now - app.startedAt)}. If it doesn't pick up changes by itself, stop it and start it again (build it again ` +
-    "first if it has a build step) before you try the change."
-  );
+  const where = app.terminal === undefined ? "" : t` in ${app.terminal}`;
+  return t`Your app was already running before this change: \`${shownCommand(app.command)}\`${where}, started ${ago(now - app.startedAt)}. If it doesn't pick up changes by itself, stop it and start it again (build it again first if it has a build step) before you try the change.`;
 }
 
 function withDescendants(top: RunningProcess, running: readonly RunningProcess[]): RunningProcess[] {
@@ -278,10 +275,10 @@ function shownCommand(command: string): string {
 
 function ago(ms: number): string {
   const minutes = Math.round(ms / 60_000);
-  if (minutes < 1) return "less than a minute ago";
-  if (minutes < 120) return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+  if (minutes < 1) return t`less than a minute ago`;
+  if (minutes < 120) return t`${minutes} minute${minutes === 1 ? "" : "s"} ago`;
   const hours = Math.round(minutes / 60);
-  return hours < 48 ? `${hours} hours ago` : `${Math.round(hours / 24)} days ago`;
+  return hours < 48 ? t`${hours} hours ago` : t`${Math.round(hours / 24)} days ago`;
 }
 
 const run = promisify(execFile);

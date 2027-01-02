@@ -12,6 +12,8 @@ const TEST_HELPER = /(?:^|\/)(?:test-[^/]+|testing)\.(?:ts|tsx|mjs)$/;
 const GLOBAL_FILE = /^(?:pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|tsconfig\.base\.json|turbo\.json)$/;
 /** Changes that can affect any test of their own package. */
 const PACKAGE_FILE = /(?:^|\/)(?:package\.json|tsconfig[^/]*\.json|vitest\.config\.ts|test-setup\.ts)$/;
+/** The test that every text the packages show has a translation; any of their code can add a text. */
+const TRANSLATION_TEST = "packages/i18n/src/ja.test.ts";
 /** Folders too common for a mention of one to mean that its files are read. */
 const COMMON_FOLDERS = new Set(["src", "docs", "packages"]);
 
@@ -130,6 +132,8 @@ export function testsFor(changed, files) {
       if (files.has(path)) selected.add(path);
       continue;
     }
+    if (path.startsWith("packages/") && CODE_FILE.test(path) && files.has(TRANSLATION_TEST))
+      selected.add(TRANSLATION_TEST);
     let reached = new Set([path]);
     for (let distance = 1; distance <= MAX_DISTANCE; distance += 1) {
       const next = new Set();

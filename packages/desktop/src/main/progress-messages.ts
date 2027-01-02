@@ -7,6 +7,7 @@ import {
   type ReconcileEvent,
   type ReplanEvent,
 } from "@larkcode/core";
+import { t } from "@larkcode/i18n";
 import { assertNever, type ChunkSource } from "@larkcode/schema";
 
 /** Every progress event a session action can report. */
@@ -17,21 +18,21 @@ export function describeProgress(event: ProgressEvent): string | undefined {
   switch (event.type) {
     case "answer-key-writing":
       return event.round === 1
-        ? "Writing the answer key (hidden)..."
-        : `Fixing the answer key (attempt ${event.round})...`;
+        ? t`Writing the answer key (hidden)...`
+        : t`Fixing the answer key (attempt ${event.round})...`;
     case "answer-key-failed":
       return firstLine(event.problem);
     case "answer-key-passed": {
       const { files, checks } = event.answerKey;
-      return `Answer key ready: ${plural(files.length, "file")}, build ${checks.build}, tests ${checks.test}.`;
+      return t`Answer key ready: ${files.length} file${files.length === 1 ? "" : "s"}, build ${checks.build}, tests ${checks.test}.`;
     }
     case "plan-writing":
-      return event.round === 1 ? "Planning the chunks..." : `Re-planning the chunks (attempt ${event.round})...`;
+      return event.round === 1 ? t`Planning the chunks...` : t`Re-planning the chunks (attempt ${event.round})...`;
     case "plan-outlining":
-      return "Planning the chunks...";
+      return t`Planning the chunks...`;
     case "plan-checking":
     case "replan-checking":
-      return `Building after "${event.title}"...`;
+      return t`Building after "${event.title}"...`;
     case "plan-failed":
     case "replan-failed":
     case "chunk-rewrite-failed":
@@ -45,10 +46,10 @@ export function describeProgress(event: ProgressEvent): string | undefined {
     case "chunk-oversize":
       return undefined;
     case "chunk-preparing":
-      if (event.source === "alternative" && isFixing(event.chunk)) return `Fixing "${event.chunk.title}"...`;
+      if (event.source === "alternative" && isFixing(event.chunk)) return t`Fixing "${event.chunk.title}"...`;
       return PREPARING[event.source](`"${event.chunk.title}"`);
     case "chunk-rewriting":
-      return event.round > 1 ? `Fixing the chunk (attempt ${event.round})...` : undefined;
+      return event.round > 1 ? t`Fixing the chunk (attempt ${event.round})...` : undefined;
     case "chunk-unused-support":
     case "chunk-unwired":
     case "chunk-preexisting-failure":
@@ -56,23 +57,23 @@ export function describeProgress(event: ProgressEvent): string | undefined {
     case "fix-not-the-code":
       return event.message;
     case "chunk-building":
-      return "Building...";
+      return t`Building...`;
     case "chunk-explaining":
-      return "Explaining it...";
+      return t`Explaining it...`;
     case "chunk-skipped":
-      return `Skipping "${event.chunk.title}": your code already does it.`;
+      return t`Skipping "${event.chunk.title}": your code already does it.`;
     case "edits-classifying":
-      return `You edited the chunk. Reviewing your edits (${plural(event.hunkCount, "change")})...`;
+      return t`You edited the chunk. Reviewing your edits (${event.hunkCount} change${event.hunkCount === 1 ? "" : "s"})...`;
     case "fix-checking":
-      return `Building the proposed fix for item ${event.item}...`;
+      return t`Building the proposed fix for item ${event.item}...`;
     case "completion-writing":
-      return `Writing a completion for item ${event.item}...`;
+      return t`Writing a completion for item ${event.item}...`;
     case "replan-writing":
-      return event.round === 1 ? "Updating the rest of the LLD..." : `Re-planning (attempt ${event.round})...`;
+      return event.round === 1 ? t`Updating the rest of the LLD...` : t`Re-planning (attempt ${event.round})...`;
     case "quiz-writing":
-      return event.round === 1 ? "Writing the quiz..." : "Writing new questions...";
+      return event.round === 1 ? t`Writing the quiz...` : t`Writing new questions...`;
     case "manual-tests-writing":
-      return "Writing manual tests...";
+      return t`Writing manual tests...`;
     default:
       return assertNever(event);
   }
@@ -109,16 +110,12 @@ export function isWarningEvent(event: ProgressEvent): event is WarningEvent {
 }
 
 const PREPARING: Readonly<Record<ChunkSource, (what: string) => string>> = {
-  "answer-key": (what) => `Preparing ${what}...`,
-  generated: (what) => `Writing ${what}...`,
+  "answer-key": (what) => t`Preparing ${what}...`,
+  generated: (what) => t`Writing ${what}...`,
   regenerated: (what) =>
-    `Preparing ${what}. The project has changed since the plan was made, so it is being rewritten to fit...`,
-  alternative: (what) => `Writing a different approach to ${what}...`,
+    t`Preparing ${what}. The project has changed since the plan was made, so it is being rewritten to fit...`,
+  alternative: (what) => t`Writing a different approach to ${what}...`,
 };
-
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
-}
 
 function firstLine(text: string): string {
   return text.split("\n")[0] ?? "";

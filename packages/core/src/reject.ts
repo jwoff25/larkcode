@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { t } from "@larkcode/i18n";
 import type { Attempt, PlanChunk } from "@larkcode/schema";
 import { keepShownFiles, unapplyChunk } from "./chunk-files.js";
 import { currentChunk, rejectedChunkRef } from "./chunk-state.js";
@@ -30,10 +31,10 @@ export type RejectResult =
  * @throws LarkCodeError at the wrong phase, or when taking the chunk out would lose the user's changes.
  */
 export async function reject(projectRoot: string, options: RejectOptions = {}): Promise<RejectResult> {
-  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "reject anything");
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), t`reject anything`);
   const store = new HarnessStore(resolve(projectRoot));
   const cursor = await store.readCursor();
-  requirePhase(cursor, ["QUIZ", "VERIFY", "AWAIT_DECISION", "REPLAN_REVIEW"], "reject anything");
+  requirePhase(cursor, ["QUIZ", "VERIFY", "AWAIT_DECISION", "REPLAN_REVIEW"], t`reject anything`);
   if (cursor.phase === "REPLAN_REVIEW") {
     return {
       rejected: "replan",
@@ -64,10 +65,10 @@ export async function fixChunk(
   options: FixChunkOptions,
 ): Promise<{ chunkId: string; attempt: Attempt; files: string[] }> {
   const store = new HarnessStore(resolve(projectRoot));
-  await assertNotReadOnly(store, "fix the chunk");
-  requirePhase(await store.readCursor(), ["QUIZ", "VERIFY", "AWAIT_DECISION"], "fix the chunk");
+  await assertNotReadOnly(store, t`fix the chunk`);
+  requirePhase(await store.readCursor(), ["QUIZ", "VERIFY", "AWAIT_DECISION"], t`fix the chunk`);
   const problem = options.problem.trim();
-  if (!problem) throw new LarkCodeError("Say what's wrong with the chunk, so LarkCode knows what to fix.");
+  if (!problem) throw new LarkCodeError(t`Say what's wrong with the chunk, so LarkCode knows what to fix.`);
   return sendBackChunk(projectRoot, { reason: problem, kind: "fix" }, options);
 }
 

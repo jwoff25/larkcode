@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { access, appendFile, mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
+import { t } from "@larkcode/i18n";
 import {
   type ActiveSkills,
   ActiveSkillsSchema,
@@ -149,7 +150,7 @@ export class HarnessStore {
       throw err;
     }
     if (!isDirectory) {
-      throw new LarkCodeError(`${this.dir} exists but is not a folder. Move or rename it, then try again.`);
+      throw new LarkCodeError(t`${this.dir} exists but is not a folder. Move or rename it, then try again.`);
     }
     return true;
   }
@@ -547,7 +548,7 @@ export class HarnessStore {
     const events: LogEvent[] = [];
     for (const line of parseLogLines(text)) {
       if (line.isCutShort) continue;
-      if (!line.ok) throw new HarnessValidationError(`${HARNESS_FILES.log} line ${line.number}`, line.error);
+      if (!line.ok) throw new HarnessValidationError(t`${HARNESS_FILES.log} line ${line.number}`, line.error);
       events.push(line.event);
     }
     return events;
@@ -568,7 +569,7 @@ export class HarnessStore {
     try {
       raw = JSON.parse(await this.readText(file));
     } catch (err) {
-      if (hasErrorCode(err, "ENOENT")) throw new HarnessValidationError(file, "file is missing", { cause: err });
+      if (hasErrorCode(err, "ENOENT")) throw new HarnessValidationError(file, t`file is missing`, { cause: err });
       if (err instanceof SyntaxError) throw new HarnessValidationError(file, err.message, { cause: err });
       throw err;
     }

@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { t } from "@larkcode/i18n";
 import type { ChunkId, Plan, PlanChunk } from "@larkcode/schema";
 import { chunkBeingFixed, unapplyChunk } from "./chunk-files.js";
 import { approvalRef, currentChunk, withStatus } from "./chunk-state.js";
@@ -39,7 +40,7 @@ export interface BackResult {
  * @throws LarkCodeError at the wrong phase, or when undoing would lose the user's changes.
  */
 export async function back(projectRoot: string, options: BackOptions = {}): Promise<BackResult> {
-  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "go back");
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), t`go back`);
   const root = resolve(projectRoot);
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);
@@ -58,7 +59,7 @@ export async function back(projectRoot: string, options: BackOptions = {}): Prom
       "REPLAN_REVIEW",
       "DONE",
     ],
-    "go back",
+    t`go back`,
   );
   const git = new GitHelper(root, { signal: options.signal });
   let plan = await store.readPlan();
@@ -145,7 +146,7 @@ async function checkpointBefore(git: GitHelper, store: HarnessStore, plan: Plan,
   if (!previous) return (await store.readAnswerKey()).baseSha;
   const ref = approvalRef(previous.id);
   const sha = await git.resolveRef(ref);
-  if (sha === undefined) throw new LarkCodeError(`The checkpoint ${ref} for chunk ${previous.id} is missing.`);
+  if (sha === undefined) throw new LarkCodeError(t`The checkpoint ${ref} for chunk ${previous.id} is missing.`);
   return sha;
 }
 

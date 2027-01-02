@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { t } from "@larkcode/i18n";
 import type { ModelProvider } from "@larkcode/providers";
 import {
   ANSWER_KEY_REF,
@@ -78,12 +79,12 @@ export async function replan(projectRoot: string, options: ReplanOptions): Promi
   requirePhase(cursor, ["REPLAN", "REPLAN_REVIEW"], "re-plan");
   if (cursor.phase === "REPLAN_REVIEW" && options.feedback === undefined) {
     throw new LarkCodeError(
-      'The re-plan is already proposed. Pass --feedback to change it, or run "larkcode approve" or "larkcode reject".',
+      t`The re-plan is already proposed. Pass --feedback to change it, or run "larkcode approve" or "larkcode reject".`,
     );
   }
   if (cursor.phase === "REPLAN" && options.feedback !== undefined) {
     throw new LarkCodeError(
-      'There is no re-plan to give feedback on yet. Run "larkcode replan" without --feedback first.',
+      t`There is no re-plan to give feedback on yet. Run "larkcode replan" without --feedback first.`,
     );
   }
   options.onStart?.();
@@ -98,7 +99,7 @@ export async function replan(projectRoot: string, options: ReplanOptions): Promi
   ]);
   const oldStage = answerKey.stages[index];
   if (!oldStage || answerKey.stages.length !== plan.chunks.length) {
-    throw new LarkCodeError("answer-key.json and plan.json don't match (one stage per chunk is expected).");
+    throw new LarkCodeError(t`answer-key.json and plan.json don't match (one stage per chunk is expected).`);
   }
   const git = new GitHelper(root, { signal: options.signal });
   const changedFiles = await git.changedFiles(oldStage.sha, request.baseSha, PROJECT_PATHSPEC);
@@ -204,7 +205,7 @@ export async function approveReplan(
 ): Promise<PlanChunk | undefined> {
   const replan = await store.readReplan();
   if (replan.status !== "proposed" || replan.proposal === null) {
-    throw new LarkCodeError('There is no proposed re-plan to approve. Run "larkcode replan".');
+    throw new LarkCodeError(t`There is no proposed re-plan to approve. Run "larkcode replan".`);
   }
   return (await applyReplan(store, cursor, { ...options, replan: { ...replan, proposal: replan.proposal } })).nextChunk;
 }

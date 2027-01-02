@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import { assertNever, type ModelRef, PROVIDER_ENDPOINTS, type ProviderKind } from "@larkcode/schema";
 import { z } from "zod";
 import { ProviderRequestError } from "./errors.js";
@@ -172,7 +173,7 @@ function defaultBaseUrl(provider: ProviderKind): string {
       break;
     }
     case "openai-compatible":
-      throw new ProviderRequestError(provider, "enter the server's base URL to list its models");
+      throw new ProviderRequestError(provider, t`enter the server's base URL to list its models`);
     case "chatgpt":
       break;
     default:
@@ -228,12 +229,12 @@ async function getJson(
     const isRefused = response.status === 401 || response.status === 403;
     throw new ProviderRequestError(
       from,
-      isRefused ? `didn't accept the API key (HTTP ${response.status})` : `HTTP ${response.status}`,
+      isRefused ? t`didn't accept the API key (HTTP ${response.status})` : t`HTTP ${response.status}`,
     );
   } catch (err) {
     if (err instanceof ProviderRequestError) throw err;
     options.signal?.throwIfAborted();
-    const why = timeout.aborted ? `no answer after ${LIST_TIMEOUT_MS / 1000}s` : "couldn't be reached";
+    const why = timeout.aborted ? t`no answer after ${LIST_TIMEOUT_MS / 1000}s` : t`couldn't be reached`;
     throw new ProviderRequestError(from, why, { cause: err });
   }
 }
@@ -241,5 +242,5 @@ async function getJson(
 function parseReply<T>(from: string, schema: z.ZodType<T>, reply: unknown): T {
   const parsed = schema.safeParse(reply);
   if (parsed.success) return parsed.data;
-  throw new ProviderRequestError(from, "the list of models wasn't in the expected form", { cause: parsed.error });
+  throw new ProviderRequestError(from, t`the list of models wasn't in the expected form`, { cause: parsed.error });
 }

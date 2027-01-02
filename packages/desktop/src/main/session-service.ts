@@ -125,6 +125,7 @@ import {
   withoutCliGuidance,
   writeSpec,
 } from "@larkcode/core";
+import { type Message, msg, t, textOf } from "@larkcode/i18n";
 import type { ModelProvider } from "@larkcode/providers";
 import type {
   ActionResult,
@@ -146,6 +147,7 @@ import {
   type FixPlace,
   FixPlaceSchema,
   isJustInTime,
+  MODE_LABELS,
   modelsForProvider,
   OFFER_CHOICE_LABELS,
   type OfferChoice,
@@ -233,7 +235,7 @@ interface ActionContext {
 /** A short name for the step `trigger` started, such as "Write the plan" or "Your message: Add a --verbose flag". */
 export function stepLabel(trigger: ChatTrigger): string {
   if (trigger.type === "action") return trigger.label;
-  return `Your message: ${excerpt(trigger.text)}`;
+  return t`Your message: ${excerpt(trigger.text)}`;
 }
 
 /** The start of a message, on one line, to name it by. */
@@ -426,10 +428,10 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     };
   };
 
-  const fixPlanner = backgroundPlanner("the fixes that wait", (planning) => planQueuedFix(root, planning));
+  const fixPlanner = backgroundPlanner(t`the fixes that wait`, (planning) => planQueuedFix(root, planning));
 
   /** Drafts what the big requests change in the plan; each then waits for the user's review. */
-  const requestPlanner = backgroundPlanner("what to add to the plan", async (planning) => {
+  const requestPlanner = backgroundPlanner(t`what to add to the plan`, async (planning) => {
     const drafted = await draftBigRequest(root, planning);
     if (!drafted) return false;
     if (isStopped) return true;
@@ -467,18 +469,22 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     if (next.length > 0 && prefetching) isPrefetchBehind = true;
     if (next.length > 0)
       ctx.notices.push(
-        `Planned ${fixNames(next)} and added ${next.length === 1 ? "it to the plan as the next chunk" : "them to the plan as the next chunks"}.`,
+        next.length === 1
+          ? t`Planned ${fixNames(next)} and added it to the plan as the next chunk.`
+          : t`Planned ${fixNames(next)} and added them to the plan as the next chunks.`,
       );
     if (last.length > 0)
       ctx.notices.push(
-        `Planned ${fixNames(last)} and added ${last.length === 1 ? "it to the plan as the last chunk" : "them to the plan as the last chunks"}.`,
+        last.length === 1
+          ? t`Planned ${fixNames(last)} and added it to the plan as the last chunk.`
+          : t`Planned ${fixNames(last)} and added them to the plan as the last chunks.`,
       );
     for (const { title, chunks, before } of await addApprovedRequests(root, { signal: ctx.signal })) {
       // The chunk being written ahead may now come after the new ones.
       if (before && prefetching) isPrefetchBehind = true;
-      const where = before ? `before **${before.title}**` : "at the end";
+      const where = before ? t`before **${before.title}**` : t`at the end`;
       ctx.notices.push(
-        `Added **${title}** to the plan: ${chunks.length} new chunk${chunks.length === 1 ? "" : "s"} ${where}. The HLD and the LLD say what changed.`,
+        t`Added **${title}** to the plan: ${chunks.length} new chunk${chunks.length === 1 ? "" : "s"} ${where}. The HLD and the LLD say what changed.`,
       );
     }
   };
@@ -489,7 +495,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
    */
   const addFixesWhenIdle = (): void => {
     if (running || addingFixes || isStopped) return;
-    addingFixes = run({ type: "action", label: "Add to the plan" }, addFixes, { savesWork: false, isOwn: true })
+    addingFixes = run({ type: "action", label: t`Add to the plan` }, addFixes, { savesWork: false, isOwn: true })
       .then(({ view }) => {
         if (!isStopped) notify("session.updated", { view });
       })
@@ -532,7 +538,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         // Only a head start is lost: when the user moves on, the chunk is written then, and any error shows there.
         if (controller.signal.aborted) return;
         console.warn("LarkCode: couldn't prepare the next chunk ahead of time", err);
-        const message = `I couldn't finish the chunk I had started, so I'm writing it again. ${errorText(err)}`;
+        const message = t`I couldn't finish the chunk I had started, so I'm writing it again. ${errorText(err)}`;
         emit({ type: "activity", activity: { key: "background-failed", message, done: true, isNote: true } });
       })
       .finally(() => {
@@ -564,7 +570,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       .then((saved) => {
         if (saved.isSaved) {
           turn?.addStep("question", question);
-          turn?.addStep("answer", saved.answer || "(no answer)");
+          turn?.addStep("answer", saved.answer || t`(no answer)`);
         }
         return saved.answer;
       });
@@ -583,7 +589,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       questions.set(questionId, (raw) => {
         signal.removeEventListener("abort", onAbort);
         const answer = resolveSuggestedAnswer(raw, suggestions);
-        turn?.addStep("answer", answer || "(no answer)");
+        turn?.addStep("answer", answer || t`(no answer)`);
         resolveAnswer(answer);
       });
       notify("session.question", { questionId, question, suggestions: [...suggestions] });
@@ -624,7 +630,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     action: (ctx: ActionContext) => Promise<void>,
     { savesWork = true, isOwn = false }: { savesWork?: boolean; isOwn?: boolean } = {},
   ): Promise<ActionResult> => {
-    const step = exclusive(trigger ? stepLabel(trigger) : "Saving your changes", async (signal) => {
+    const step = exclusive(trigger ? stepLabel(trigger) : t`Saving your changes`, async (signal) => {
       // Explain mode changes nothing in the project, so it saves nothing to resume either.
       const isJournaled =
         savesWork && trigger !== undefined && !(trigger.type === "message" && trigger.mode === "explain");
@@ -643,7 +649,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       } catch (err) {
         await context.journal?.finish(err);
         if (context.turn) {
-          context.turn.addReply(...forUi(context.notices), signal.aborted ? "Cancelled." : errorText(err));
+          context.turn.addReply(...forUi(context.notices), signal.aborted ? t`Cancelled.` : errorText(err));
           await record(context.turn, signal.aborted ? "cancelled" : "failed");
         }
         // The client shows the message as is, so it gets the app's wording too (see `errorText`).
@@ -709,7 +715,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     // Adding a planned fix takes a moment and isn't a step of the user's, so theirs waits rather than being refused.
     while (addingFixes) await addingFixes;
     if (running) {
-      throw new LarkCodeError("LarkCode is still working on the last step. Wait for it to finish, or cancel it.");
+      throw new LarkCodeError(t`LarkCode is still working on the last step. Wait for it to finish, or cancel it.`);
     }
     const controller = new AbortController();
     let markStopped = () => {};
@@ -717,7 +723,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     try {
       return await action(controller.signal);
     } catch (err) {
-      if (controller.signal.aborted) throw new LarkCodeError("Cancelled.", { cause: err });
+      if (controller.signal.aborted) throw new LarkCodeError(t`Cancelled.`, { cause: err });
       throw err;
     } finally {
       running = undefined;
@@ -734,13 +740,13 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     ctx: ActionContext,
     saved: string,
     step: () => Promise<void>,
-    retryHint = RETRY_HINT,
+    retryHint = textOf(RETRY_HINT),
   ): Promise<void> => {
     try {
       await step();
     } catch (err) {
       if (ctx.signal.aborted) {
-        ctx.notices.push(`Cancelled. ${saved}`);
+        ctx.notices.push(t`Cancelled. ${saved}`);
         return;
       }
       if (!(err instanceof LarkCodeError)) throw err;
@@ -758,18 +764,18 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     if (waiting.length === 0 && !(await hasApprovedRequests(root))) {
       ctx.notices.push(done);
       const open = (await bigRequests(root)).filter(({ state }) => state !== "next-plan");
-      if (open.length > 0) ctx.notices.push(`${fixNames(open)} can still join this plan: see the Plan tab.`);
+      if (open.length > 0) ctx.notices.push(t`${fixNames(open)} can still join this plan: see the Plan tab.`);
       return;
     }
     if (waiting.some((fix) => fix.planned === null)) {
-      narrate(`I'm still planning ${fixNames(waiting)}. I'll write the code as soon as the planning is done.`);
+      narrate(t`I'm still planning ${fixNames(waiting)}. I'll write the code as soon as the planning is done.`);
       fixPlanner.start();
       await untilAborted(fixPlanner.done(), ctx.signal);
     }
     await addFixes(ctx);
     if (await isIdleNow()) {
       ctx.notices.push(
-        `I couldn't plan ${fixNames(waiting)} yet. It is saved, and I'll try again after your next step.`,
+        t`I couldn't plan ${fixNames(waiting)} yet. It is saved, and I'll try again after your next step.`,
       );
       return;
     }
@@ -782,8 +788,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     if (!isFix && prefetching?.base && !(await isPrefetchUsable(root, prefetching.base))) stopPrefetch();
     if (!isFix && prefetching) {
       const { base, done, output } = prefetching;
-      const what = base ? `**${base.planChunk.title}**` : "the next chunk";
-      narrate(`I started writing ${what} while you reviewed the last one, so I'm carrying on from where I am.`);
+      const what = base ? `**${base.planChunk.title}**` : t`the next chunk`;
+      narrate(t`I started writing ${what} while you reviewed the last one, so I'm carrying on from where I am.`);
       const unfollow = output.follow(show);
       try {
         await done;
@@ -802,27 +808,26 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     for (const chunk of result.skipped) {
       ctx.notices.push(
         isAskedFix(chunk)
-          ? `I changed nothing for **${chunk.title}**: your code already does it.`
-          : `Skipped **${chunk.title}**: your code already does it.`,
+          ? t`I changed nothing for **${chunk.title}**: your code already does it.`
+          : t`Skipped **${chunk.title}**: your code already does it.`,
       );
     }
     if (result.done) {
-      return finishPlan(ctx, "Every remaining chunk was already in your code: the whole plan is built.");
+      return finishPlan(ctx, t`Every remaining chunk was already in your code: the whole plan is built.`);
     }
     if (isFix && !result.isNew) {
       // The fix needed no change to the code; the reply already says what was found. What is being written for the
       // next chunk still fits.
       isPrefetchBehind = false;
-      ctx.notices.push(`I left **${result.planChunk.title}** as it was, and it is waiting for you again.`);
+      ctx.notices.push(t`I left **${result.planChunk.title}** as it was, and it is waiting for you again.`);
     }
     if (result.isNew && result.planChunk.status === "approved") {
       ctx.notices.push(
-        `**${result.planChunk.title}** (${result.position} of ${result.total}) is back in your files as you approved it.`,
+        t`**${result.planChunk.title}** (${result.position} of ${result.total}) is back in your files as you approved it.`,
       );
     } else if (result.isNew) {
       ctx.notices.push(
-        `**${result.planChunk.title}** (${result.position} of ${result.total}) is in your files. ` +
-          "Review it in the Changes tab, then approve it, reject it or go back.",
+        t`**${result.planChunk.title}** (${result.position} of ${result.total}) is in your files. Review it in the Changes tab, then approve it, reject it or go back.`,
       );
       const { position, total } = result;
       ctx.ready = { kind: "chunk", title: result.planChunk.title, position, total };
@@ -847,13 +852,13 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       checkCache: ctx.journal?.checks,
     });
     if (result.outcome === "proposed") {
-      ctx.notices.push("LarkCode proposes changes to the rest of the LLD. Look them over in the Plan tab.");
+      ctx.notices.push(t`LarkCode proposes changes to the rest of the LLD. Look them over in the Plan tab.`);
       ctx.ready = { kind: "lld-changes" };
       return;
     }
-    ctx.notices.push("No later chunk depends on the change, so the plan stays as it is.");
+    ctx.notices.push(t`No later chunk depends on the change, so the plan stays as it is.`);
     if (result.nextChunk) await presentNext(ctx);
-    else ctx.notices.push(LAST_CHUNK);
+    else ctx.notices.push(textOf(LAST_CHUNK));
   };
 
   /**
@@ -864,14 +869,14 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     const unplanned = (await waitingFixes(root)).filter((fix) => fix.planned === null);
     const wantedNext = unplanned.filter((fix) => fix.place === "next");
     if (wantedNext.length > 0) {
-      narrate(`I'm still planning ${fixNames(wantedNext)}. I'll write the code as soon as the planning is done.`);
+      narrate(t`I'm still planning ${fixNames(wantedNext)}. I'll write the code as soon as the planning is done.`);
       fixPlanner.start();
       await untilAborted(fixPlanner.done(), ctx.signal);
     }
     await addFixes(ctx);
     const others = (await waitingFixes(root)).filter((fix) => fix.planned === null);
     if (others.length === 0) return;
-    ctx.notices.push(`I'm still planning ${fixNames(others)} in the background, so I'm going on with the next chunk.`);
+    ctx.notices.push(t`I'm still planning ${fixNames(others)} in the background, so I'm going on with the next chunk.`);
   };
 
   const approveAction = async (ctx: ActionContext): Promise<void> => {
@@ -881,31 +886,31 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     });
     switch (result.approved) {
       case "spec":
-        ctx.notices.push("Approved the HLD.");
-        return followUp(ctx, "Your approval is saved.", () => writePlan(ctx, undefined), RETRY_LLD_HINT);
+        ctx.notices.push(t`Approved the HLD.`);
+        return followUp(ctx, t`Your approval is saved.`, () => writePlan(ctx, undefined), textOf(RETRY_LLD_HINT));
       case "plan":
-        ctx.notices.push(`Approved the LLD (${result.chunkCount} chunks).`);
-        return followUp(ctx, "Your approval is saved.", () => presentNext(ctx));
+        ctx.notices.push(t`Approved the LLD (${result.chunkCount} chunks).`);
+        return followUp(ctx, t`Your approval is saved.`, () => presentNext(ctx));
       case "review-pending":
-        ctx.notices.push("LarkCode reviewed your edits and needs you: see the Review panel.");
+        ctx.notices.push(t`LarkCode reviewed your edits and needs you: see the Review panel.`);
         return;
       case "chunk":
-        if (!result.wasApproved) ctx.notices.push(`Approved **${await chunkTitle(result.chunkId)}**.`);
+        if (!result.wasApproved) ctx.notices.push(t`Approved **${await chunkTitle(result.chunkId)}**.`);
         if (result.notesWarning) ctx.notices.push(result.notesWarning);
         if (result.commitWarning) ctx.notices.push(result.commitWarning);
-        if (result.hasEdits) ctx.notices.push("Your own changes are kept, and later chunks build on them.");
-        if (result.replanning) return followUp(ctx, "Your approval is saved.", () => runReplan(ctx, undefined));
+        if (result.hasEdits) ctx.notices.push(t`Your own changes are kept, and later chunks build on them.`);
+        if (result.replanning) return followUp(ctx, t`Your approval is saved.`, () => runReplan(ctx, undefined));
         if (result.nextChunk) {
-          return followUp(ctx, "Your approval is saved.", async () => {
+          return followUp(ctx, t`Your approval is saved.`, async () => {
             await settleFixes(ctx);
             return presentNext(ctx);
           });
         }
-        return followUp(ctx, "Your approval is saved.", () => finishPlan(ctx, LAST_CHUNK));
+        return followUp(ctx, t`Your approval is saved.`, () => finishPlan(ctx, textOf(LAST_CHUNK)));
       case "replan":
-        ctx.notices.push("Updated the LLD.");
-        if (result.nextChunk) return followUp(ctx, "Your approval is saved.", () => presentNext(ctx));
-        ctx.notices.push(LAST_CHUNK);
+        ctx.notices.push(t`Updated the LLD.`);
+        if (result.nextChunk) return followUp(ctx, t`Your approval is saved.`, () => presentNext(ctx));
+        ctx.notices.push(textOf(LAST_CHUNK));
         return;
       default:
         return assertNever(result);
@@ -921,7 +926,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     request: string,
     attachments: LoadedAttachments = NO_ATTACHMENTS,
   ): Promise<void> => {
-    progress("Asking the planner about your request...");
+    progress(t`Asking the planner about your request...`);
     const result = await writeSpec(
       root,
       { kind: "request", request: withAttachments(request, attachments) },
@@ -934,7 +939,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       },
     );
     ctx.notices.push(
-      `Wrote the HLD: **${result.draft.title}**. Read it in the Plan tab, then approve it, or tell me what to change.`,
+      t`Wrote the HLD: **${result.draft.title}**. Read it in the Plan tab, then approve it, or tell me what to change.`,
     );
     ctx.ready = { kind: "hld", title: result.draft.title };
   };
@@ -944,7 +949,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     feedback: string,
     attachments: LoadedAttachments = NO_ATTACHMENTS,
   ): Promise<void> => {
-    progress("Revising the HLD...");
+    progress(t`Revising the HLD...`);
     const result = await writeSpec(
       root,
       { kind: "feedback", feedback: withAttachments(feedback, attachments) },
@@ -956,7 +961,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         renderPage: options.renderPage,
       },
     );
-    ctx.notices.push(`Revised the HLD: **${result.draft.title}**. Approve it when it looks right.`);
+    ctx.notices.push(t`Revised the HLD: **${result.draft.title}**. Approve it when it looks right.`);
     ctx.ready = { kind: "hld", title: result.draft.title };
   };
 
@@ -976,7 +981,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     });
     const count = result.plan.chunks.length;
     ctx.notices.push(
-      `${feedback === undefined ? "Wrote the LLD" : fresh ? "Wrote a new LLD" : "Revised the LLD"}: ${count} chunk${count === 1 ? "" : "s"}. Look it over in the Plan tab, then approve it.`,
+      t`${feedback === undefined ? t`Wrote the LLD` : fresh ? t`Wrote a new LLD` : t`Revised the LLD`}: ${count} chunk${count === 1 ? "" : "s"}. Look it over in the Plan tab, then approve it.`,
     );
     ctx.ready = { kind: "lld", chunkCount: count };
   };
@@ -997,15 +1002,15 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       renderPage: options.renderPage,
     });
     const count = result.chunkCount;
-    ctx.notices.push(`Planned **${result.title}** in ${count} chunk${count === 1 ? "" : "s"}.`);
-    return followUp(ctx, "The LLD is saved.", () => presentNext(ctx));
+    ctx.notices.push(t`Planned **${result.title}** in ${count} chunk${count === 1 ? "" : "s"}.`);
+    return followUp(ctx, t`The LLD is saved.`, () => presentNext(ctx));
   };
 
   /** Does a small request in one chunk, straight away: no design, no plan, just the chunk. */
   const smallChange = async (ctx: ActionContext, small: SmallChangeRequest): Promise<void> => {
     const { title } = await startSmallChange(root, small, { signal: ctx.signal });
-    progress(`Doing it in one chunk: ${title}`);
-    return followUp(ctx, "Your request is saved.", () => presentNext(ctx));
+    progress(t`Doing it in one chunk: ${title}`);
+    return followUp(ctx, t`Your request is saved.`, () => presentNext(ctx));
   };
 
   /**
@@ -1014,7 +1019,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
    */
   const explainChat = async (ctx: ActionContext, message: string, attachments: LoadedAttachments): Promise<void> => {
     if (ctx.turn) ctx.turn.route = "explain";
-    progress("Reading the project, the HLD and the conversation...");
+    progress(t`Reading the project, the HLD and the conversation...`);
     const { answer, notes } = await explainMessage(root, message, {
       providerFor: await providers(),
       tools: await chatTools(ctx),
@@ -1025,9 +1030,9 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     const count = notes.saved.length;
     if (count === 0) return;
     const files = [...new Set(notes.saved.map((note) => `\`${note.file}\``))].join(", ");
-    progress(`Saved ${count} margin note${count === 1 ? "" : "s"} on ${files}`);
+    progress(t`Saved ${count} margin note${count === 1 ? "" : "s"} on ${files}`);
     ctx.notices.push(
-      `Saved ${count} margin note${count === 1 ? "" : "s"} on ${files}. They stay beside the code in the Code panel until it changes.`,
+      t`Saved ${count} margin note${count === 1 ? "" : "s"} on ${files}. They stay beside the code in the Code panel until it changes.`,
     );
   };
 
@@ -1053,7 +1058,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       if (ctx.turn) ctx.turn.route = route;
     };
 
-    progress("Reading the project and the conversation...");
+    progress(t`Reading the project and the conversation...`);
     const providerFor = await providers();
     const decided = await triageMessage(root, message, mode, {
       providerFor,
@@ -1075,7 +1080,9 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       (triage.route === "answer" || triage.route === "session") &&
       (route === "quick" || route === "unsure" || route === "plan");
     ctx.turn?.addReply(
-      isOverridden ? "This is new work, so I'm starting it from scratch." : (reply ?? withoutCliGuidance(triage.reply)),
+      isOverridden
+        ? t`This is new work, so I'm starting it from scratch.`
+        : (reply ?? withoutCliGuidance(triage.reply)),
     );
     if (route === "answer") return setRoute("answer");
     if (route === "session" && move) {
@@ -1113,8 +1120,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       }
       ctx.notices.push(
         isUnsure
-          ? "I can't tell if this is small enough for one chunk. Do you want all of it in one chunk, which is quickest, or split into chunks by feature, so you review one piece at a time?"
-          : "This is bigger than a quick change. Want me to draft a full plan? I'll write a High Level Design (HLD) for you to review first, then a Low Level Design (LLD) that splits the work into small chunks.",
+          ? t`I can't tell if this is small enough for one chunk. Do you want all of it in one chunk, which is quickest, or split into chunks by feature, so you review one piece at a time?`
+          : t`This is bigger than a quick change. Want me to draft a full plan? I'll write a High Level Design (HLD) for you to review first, then a Low Level Design (LLD) that splits the work into small chunks.`,
       );
       return;
     }
@@ -1190,22 +1197,21 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   const goBack = async (ctx: ActionContext, discardEdits: boolean): Promise<void> => {
     stopPrefetch();
     const result = await back(root, { discardEdits, signal: ctx.signal });
-    if (result.leftReview) ctx.notices.push("Left the review of your edits; your files are as they were.");
+    if (result.leftReview) ctx.notices.push(t`Left the review of your edits; your files are as they were.`);
     if (result.undone) {
       ctx.notices.push(
-        `Took **${await chunkTitle(result.undone.chunkId)}** out of your files (${result.undone.files.join(", ")}).`,
+        t`Took **${await chunkTitle(result.undone.chunkId)}** out of your files (${result.undone.files.join(", ")}).`,
       );
     }
-    if (!result.reopened) ctx.notices.push("Back at the LLD, before the first chunk.");
+    if (!result.reopened) ctx.notices.push(t`Back at the LLD, before the first chunk.`);
     else ctx.notices.push(reopenedNotice(result.reopened));
   };
 
   /** What the user can do with the chunk they went back to: move on from an approved one, or decide on it again. */
   const reopenedNotice = (reopened: PlanChunk): string =>
     reopened.status === "approved"
-      ? `Showing **${reopened.title}**, which you approved. Press Next chunk to move on; the chunks after it come back ` +
-        "as you left them. If you change this chunk, the approved ones after it are written again and need approving again."
-      : `**${reopened.title}** is waiting for your decision again.`;
+      ? t`Showing **${reopened.title}**, which you approved. Press Next chunk to move on; the chunks after it come back as you left them. If you change this chunk, the approved ones after it are written again and need approving again.`
+      : t`**${reopened.title}** is waiting for your decision again.`;
 
   /**
    * Stops writing a chunk in the background before the session moves back: it was for a chunk the user is leaving,
@@ -1222,13 +1228,13 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     stopPrefetch();
     const result = await reject(root, { reason, discardEdits, signal: ctx.signal });
     if (result.rejected === "replan") {
-      ctx.notices.push("Kept the old LLD. Later chunks will be rewritten to fit your code as they come.");
-      if (result.nextChunk) return followUp(ctx, "Your decision is saved.", () => presentNext(ctx));
-      ctx.notices.push(LAST_CHUNK);
+      ctx.notices.push(t`Kept the old LLD. Later chunks will be rewritten to fit your code as they come.`);
+      if (result.nextChunk) return followUp(ctx, t`Your decision is saved.`, () => presentNext(ctx));
+      ctx.notices.push(textOf(LAST_CHUNK));
       return;
     }
-    ctx.notices.push(`Rejected **${await chunkTitle(result.chunkId)}** and took it out of your files.`);
-    return followUp(ctx, "Your rejection is saved.", () => presentNext(ctx));
+    ctx.notices.push(t`Rejected **${await chunkTitle(result.chunkId)}** and took it out of your files.`);
+    return followUp(ctx, t`Your rejection is saved.`, () => presentNext(ctx));
   };
 
   /** Puts a fix that isn't about the chunk on show in the queue; it is planned in the background after this step. */
@@ -1236,36 +1242,39 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     const { id, title } = await queueFix(root, fix);
     const waiting = (await waitingFixes(root)).find((other) => other.id === id);
     const { chunkId } = await new HarnessStore(root).readCursor();
-    const current = chunkId === null ? "The current chunk" : `**${await chunkTitle(chunkId)}**`;
+    const current = chunkId === null ? t`The current chunk` : `**${await chunkTitle(chunkId)}**`;
     ctx.notices.push(
-      `I'm planning **${title}** in the background as a chunk of its own. ${current} stays as it is. ` +
-        (waiting?.asksPlace
-          ? "Should the fix be the next chunk or the last one?"
-          : `The fix comes ${fix.place === "last" ? "last" : "next"}.`),
+      `${t`I'm planning **${title}** in the background as a chunk of its own. ${current} stays as it is.`} ${
+        waiting?.asksPlace
+          ? t`Should the fix be the next chunk or the last one?`
+          : fix.place === "last"
+            ? t`The fix comes last.`
+            : t`The fix comes next.`
+      }`,
     );
   };
 
   /** Moves a fix that waits to where the user wants it; it joins the plan there when the step ends. */
   const placeFixAction = async (ctx: ActionContext, fixId: string, place: FixPlace): Promise<void> => {
     const title = await placeFix(root, fixId, place);
-    ctx.notices.push(`**${title}** comes ${place}.`);
+    ctx.notices.push(place === "last" ? t`**${title}** comes last.` : t`**${title}** comes next.`);
   };
 
   /** Saves a big request, so the user never has to send it again, and says what happens to it. */
   const queuePlanAction = async (ctx: ActionContext, asked: NewBigRequest): Promise<void> => {
     const { title, state } = await saveBigRequest(root, asked);
-    const saved = `I saved **${title}**, so you don't have to ask again.`;
+    const saved = t`I saved **${title}**, so you don't have to ask again.`;
     switch (state) {
       case "undecided":
         ctx.notices.push(
-          `${saved} Should I add it to the current plan, or make it the next plan after this one? You can go on with this plan meanwhile.`,
+          t`${saved} Should I add it to the current plan, or make it the next plan after this one? You can go on with this plan meanwhile.`,
         );
         return;
       case "drafting":
-        ctx.notices.push(`${saved} ${DRAFTING_NOTICE}`);
+        ctx.notices.push(`${saved} ${textOf(DRAFTING_NOTICE)}`);
         return;
       default:
-        ctx.notices.push(`${saved} It is up next: start it from the Plan tab once this task is finished.`);
+        ctx.notices.push(t`${saved} It is up next: start it from the Plan tab once this task is finished.`);
     }
   };
 
@@ -1276,22 +1285,22 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       case "place":
         ctx.notices.push(
           change.place === "this-plan"
-            ? `**${title}**: ${DRAFTING_NOTICE}`
-            : `**${title}** is up next, after this plan.`,
+            ? `**${title}**: ${textOf(DRAFTING_NOTICE)}`
+            : t`**${title}** is up next, after this plan.`,
         );
         return;
       case "edit":
-        ctx.notices.push(`Saved your changes to **${title}**.`);
+        ctx.notices.push(t`Saved your changes to **${title}**.`);
         return;
       case "remove":
-        ctx.notices.push(`Removed **${title}**.`);
+        ctx.notices.push(t`Removed **${title}**.`);
         return;
       case "approve":
         // It joins the plan as this step ends. With nothing left to deliver, its first chunk is written right away.
         if (!(await isIdleNow())) return;
-        return followUp(ctx, "Your approval is saved.", () => finishPlan(ctx, LAST_CHUNK));
+        return followUp(ctx, t`Your approval is saved.`, () => finishPlan(ctx, textOf(LAST_CHUNK)));
       case "revise":
-        ctx.notices.push(`I'm drafting what **${title}** changes again, in the background.`);
+        ctx.notices.push(t`I'm drafting what **${title}** changes again, in the background.`);
         return;
       default:
         return assertNever(change);
@@ -1306,10 +1315,10 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     await requireIdle();
     const waiting = await bigRequests(root);
     const request = id === undefined ? waiting[0] : waiting.find((other) => other.id === id);
-    if (!request) throw new LarkCodeError("That request is no longer waiting.");
+    if (!request) throw new LarkCodeError(t`That request is no longer waiting.`);
     const attachments = await loadChatAttachments(root, request.attachments).catch((err: unknown) => {
       // A file the user deleted since mustn't keep the request from being started.
-      ctx.notices.push(`I'm starting **${request.title}** without the files sent with it. ${errorText(err)}`);
+      ctx.notices.push(t`I'm starting **${request.title}** without the files sent with it. ${errorText(err)}`);
       return NO_ATTACHMENTS;
     });
     for (const open of await openChatOffers(root)) {
@@ -1328,21 +1337,21 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     // The next chunk goes on being written: it is moved onto the fix afterwards, rather than written twice.
     isPrefetchBehind = prefetching !== undefined;
     const result = await fixChunk(root, { problem, signal: ctx.signal });
-    ctx.notices.push(`**${await chunkTitle(result.chunkId)}** stays in your files as it is until the fix is ready.`);
+    ctx.notices.push(t`**${await chunkTitle(result.chunkId)}** stays in your files as it is until the fix is ready.`);
     if (waitingFixId !== null) {
       if (prefetching?.base?.planChunk.id === waitingFixId) stopPrefetch();
       const title = await withdrawFix(root, waitingFixId);
-      if (title) ctx.notices.push(`**${title}** is no longer a chunk of its own.`);
+      if (title) ctx.notices.push(t`**${title}** is no longer a chunk of its own.`);
     }
-    return followUp(ctx, "Your fix request is saved.", () => presentNext(ctx, true));
+    return followUp(ctx, t`Your fix request is saved.`, () => presentNext(ctx, true));
   };
 
   /** Says what starting over took out of the user's files, and where it is kept. */
   const reportRestart = (ctx: ActionContext, { moved, undoneChunks: count, saved }: RestartResult): void => {
     if (moved) markStartsOver(ctx);
-    if (count > 0) ctx.notices.push(`Took ${count} chunk${count === 1 ? "" : "s"} out of your files.`);
+    if (count > 0) ctx.notices.push(t`Took ${count} chunk${count === 1 ? "" : "s"} out of your files.`);
     if (saved) {
-      ctx.notices.push(`Everything as it was is saved in the checkpoint \`${saved.ref}\`, in case you want it back.`);
+      ctx.notices.push(t`Everything as it was is saved in the checkpoint \`${saved.ref}\`, in case you want it back.`);
     }
   };
 
@@ -1353,11 +1362,11 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   /** Does the small change under way again, in one chunk, with what the user now wants different. */
   const redoSmall = async (ctx: ActionContext, note: string): Promise<void> => {
     stopPrefetch();
-    progress("Saving a checkpoint, then doing the change again...");
+    progress(t`Saving a checkpoint, then doing the change again...`);
     const { restart: restarted, chunk } = await redoSmallChange(root, note, { signal: ctx.signal });
     reportRestart(ctx, restarted);
-    progress(`Doing it in one chunk: ${chunk.title}`);
-    return followUp(ctx, "Your request is saved.", () => presentNext(ctx));
+    progress(t`Doing it in one chunk: ${chunk.title}`);
+    return followUp(ctx, t`Your request is saved.`, () => presentNext(ctx));
   };
 
   /**
@@ -1375,24 +1384,24 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     const hasNote = note !== undefined && note.trim() !== "";
     if (target === "plan" && hasNote && (await isSmallTask()))
       return redoSmall(ctx, withAttachments(note, attachments));
-    progress(RESTART_STEPS[target]);
+    progress(textOf(RESTART_STEPS[target]));
     reportRestart(ctx, await restartSession(root, target, { signal: ctx.signal }));
     switch (target) {
       case "plan":
         // A note asks for a new plan: written from the HLD alone, never as a revision of the one thrown away.
         if (hasNote) return writePlan(ctx, withAttachments(note, attachments), { fresh: true });
         ctx.notices.push(
-          "Back at the LLD's review. Approve the LLD to start the chunks again, or tell me what to change.",
+          t`Back at the LLD's review. Approve the LLD to start the chunks again, or tell me what to change.`,
         );
         return;
       case "spec":
         if (hasNote) return reviseSpec(ctx, note, attachments);
-        ctx.notices.push("Back at the HLD's review. Approve it to plan again, or tell me what to change.");
+        ctx.notices.push(t`Back at the HLD's review. Approve it to plan again, or tell me what to change.`);
         return;
       case "fresh":
         if (hasNote && small) return smallChange(ctx, { ...small, request: withAttachments(note, attachments) });
         if (hasNote) return writeFullSpec(ctx, note, attachments);
-        ctx.notices.push("Started over with a blank request. Describe what to build in the chat.");
+        ctx.notices.push(t`Started over with a blank request. Describe what to build in the chat.`);
         return;
       default:
         return assertNever(target);
@@ -1411,27 +1420,27 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       return forwardTo(ctx, chunkId);
     }
     stopPrefetch();
-    progress(`Going back to ${await chunkTitle(chunkId)}...`);
+    progress(t`Going back to ${await chunkTitle(chunkId)}...`);
     const result = await goToChunk(root, chunkId, { signal: ctx.signal });
     if (!result.moved) {
-      ctx.notices.push(`**${result.reopened.title}** is already the chunk on show.`);
+      ctx.notices.push(t`**${result.reopened.title}** is already the chunk on show.`);
       return;
     }
     const count = result.undoneChunks;
     ctx.notices.push(
-      `Took ${count} later chunk${count === 1 ? "" : "s"} out of your files and kept ${count === 1 ? "it" : "them"} for when you come forward again.`,
+      t`Took ${count} later chunk${count === 1 ? "" : "s"} out of your files and kept ${count === 1 ? "it" : "them"} for when you come forward again.`,
       reopenedNotice(result.reopened),
     );
     if (result.saved) {
       ctx.notices.push(
-        `Everything as it was is saved in the checkpoint \`${result.saved.ref}\`, in case you want it back.`,
+        t`Everything as it was is saved in the checkpoint \`${result.saved.ref}\`, in case you want it back.`,
       );
     }
   };
 
   /** Comes forward again to chunk `chunkId`, kept from before the user went back (see `forwardToChunk`). */
   const forwardTo = async (ctx: ActionContext, chunkId: string): Promise<void> => {
-    progress(`Going forward to ${await chunkTitle(chunkId)}...`);
+    progress(t`Going forward to ${await chunkTitle(chunkId)}...`);
     const result = await forwardToChunk(root, chunkId, {
       providerFor: await providers(),
       env: await env(),
@@ -1441,8 +1450,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     });
     ctx.notices.push(
       result.reached.id === chunkId
-        ? `**${result.reached.title}** is back in your files${result.reached.status === "approved" ? ", still approved" : ""}.`
-        : `Stopped at **${result.reached.title}**, which waits for your decision.`,
+        ? t`**${result.reached.title}** is back in your files${result.reached.status === "approved" ? t`, still approved` : ""}.`
+        : t`Stopped at **${result.reached.title}**, which waits for your decision.`,
     );
     if (result.reached.status !== "approved") {
       const { chunks } = await new HarnessStore(root).readPlan();
@@ -1504,7 +1513,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       case "approve-addition":
         return changeRequestAction(ctx, move.chunkId ?? "", { type: "approve" });
       case "change-addition":
-        if (!note?.trim()) throw new LarkCodeError("Tell me what to change in it.");
+        if (!note?.trim()) throw new LarkCodeError(t`Tell me what to change in it.`);
         return changeRequestAction(ctx, move.chunkId ?? "", { type: "revise", feedback: note });
       case "drop-request":
         return changeRequestAction(ctx, move.chunkId ?? "", { type: "remove" });
@@ -1514,7 +1523,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         return goBack(ctx, false);
       case "go-to-chunk":
         if (!move.chunkId)
-          throw new LarkCodeError("Which chunk should I go back to? Name it, or pick it in the Plan tab.");
+          throw new LarkCodeError(t`Which chunk should I go back to? Name it, or pick it in the Plan tab.`);
         return reopenChunk(ctx, move.chunkId);
       case "restart-plan":
         return restart(ctx, "plan", note, attachments);
@@ -1552,13 +1561,13 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   const takeQuiz = async (ctx: ActionContext): Promise<void> => {
     const state = await startQuiz(root, { providerFor: await providers(), onProgress, signal: ctx.signal });
     if (!state.isNew) return;
-    ctx.notices.push("Answer the questions in the Quiz panel.");
+    ctx.notices.push(t`Answer the questions in the Quiz panel.`);
     ctx.ready = { kind: "quiz", chunkTitle: await currentChunkTitle() };
   };
 
   const skipTheQuiz = async (ctx: ActionContext): Promise<void> => {
     await skipQuiz(root, { signal: ctx.signal });
-    ctx.notices.push("Skipped the quiz.");
+    ctx.notices.push(t`Skipped the quiz.`);
   };
 
   const getManualTests = async (ctx: ActionContext): Promise<void> => {
@@ -1570,28 +1579,28 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     if (!isNew) return;
     ctx.notices.push(
       manualTests.tests.length === 0
-        ? "Nothing to test by hand in this chunk yet: approve it when you're ready."
-        : "Try each test in the Manual tests panel and check it off when it works.",
+        ? t`Nothing to test by hand in this chunk yet: approve it when you're ready.`
+        : t`Try each test in the Manual tests panel and check it off when it works.`,
     );
     ctx.ready = { kind: "manual-tests", chunkTitle: await currentChunkTitle(), count: manualTests.tests.length };
   };
 
   const skipTheManualTests = async (ctx: ActionContext): Promise<void> => {
     await skipManualTests(root, { signal: ctx.signal });
-    ctx.notices.push("Skipped the manual tests.");
+    ctx.notices.push(t`Skipped the manual tests.`);
   };
 
   const explainAgain = async (ctx: ActionContext, focus: string | undefined): Promise<void> => {
-    progress("Explaining the chunk again, another way...");
+    progress(t`Explaining the chunk again, another way...`);
     await reexplainChunk(root, { providerFor: await providers(), focus, signal: ctx.signal });
-    ctx.notices.push("Explained the chunk again: see the Description panel.");
+    ctx.notices.push(t`Explained the chunk again: see the Description panel.`);
   };
 
   /** @throws LarkCodeError while a task is under way, when new work can't start. */
   const requireIdle = async (): Promise<void> => {
     const { phase } = await new HarnessStore(root).readCursor();
     if (!CHAT_IDLE_PHASES.includes(phase)) {
-      throw new LarkCodeError("Finish the current task first: approve or reject its remaining chunks.");
+      throw new LarkCodeError(t`Finish the current task first: approve or reject its remaining chunks.`);
     }
   };
 
@@ -1602,7 +1611,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   /** The title of the chunk on show. */
   const currentChunkTitle = async (): Promise<string> => {
     const { chunkId } = await new HarnessStore(root).readCursor();
-    return chunkId === null ? "This chunk" : chunkTitle(chunkId);
+    return chunkId === null ? t`This chunk` : chunkTitle(chunkId);
   };
 
   /** The chat label of the Approve button in the current phase. */
@@ -1610,20 +1619,20 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     const cursor = await new HarnessStore(root).readCursor().catch(() => undefined);
     switch (cursor?.phase) {
       case "SPEC_REVIEW":
-        return "Approve HLD";
+        return t`Approve HLD`;
       case "PLAN_REVIEW":
-        return "Approve LLD";
+        return t`Approve LLD`;
       case "REPLAN_REVIEW":
-        return "Take the new LLD";
+        return t`Take the new LLD`;
       default:
-        return cursor?.chunkId ? `Approve "${await chunkTitle(cursor.chunkId)}"` : "Approve";
+        return cursor?.chunkId ? t`Approve "${await chunkTitle(cursor.chunkId)}"` : t`Approve`;
     }
   };
 
   const rejectLabel = async (reason: string | undefined): Promise<string> => {
     const cursor = await new HarnessStore(root).readCursor().catch(() => undefined);
-    if (cursor?.phase === "REPLAN_REVIEW") return "Keep the old plan";
-    return reason ? `Reject: ${reason}` : "Reject";
+    if (cursor?.phase === "REPLAN_REVIEW") return t`Keep the old plan`;
+    return reason ? t`Reject: ${reason}` : t`Reject`;
   };
 
   const handlers: SessionHandlers = {
@@ -1631,24 +1640,24 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     "session.init": ({ mode, provider, region }) =>
       run(undefined, async (ctx) => {
         if (provider && region === "china" && !providerRegions(provider).includes("china")) {
-          throw new LarkCodeError(`${provider} has no mainland-China endpoint; leave the region as global.`);
+          throw new LarkCodeError(t`${provider} has no mainland-China endpoint; leave the region as global.`);
         }
         const models = provider ? modelsForProvider(provider, undefined, region) : undefined;
         // Read the keys first: a broken keys file should stop setup before anything is written.
         const environment = await env();
         const result = await initHarness(root, { mode, models, signal: ctx.signal });
-        if (result.createdRepo) ctx.notices.push("Created a git repository for the project.");
+        if (result.createdRepo) ctx.notices.push(t`Created a git repository for the project.`);
         const gitignoreNote = gitignoreMessage(result.gitignore);
         if (gitignoreNote) ctx.notices.push(gitignoreNote);
-        ctx.notices.push(`Set up LarkCode in this project (mode: ${result.config.mode}).`);
+        ctx.notices.push(t`Set up LarkCode in this project (mode: ${textOf(MODE_LABELS[result.config.mode])}).`);
         if (!provider) {
-          ctx.notices.push("Choose a model for each role in Settings… before you ask for an HLD.");
+          ctx.notices.push(t`Choose a model for each role in Settings… before you ask for an HLD.`);
           return;
         }
-        ctx.notices.push(`Every role uses ${provider}:${DEFAULT_SETUP_MODELS[provider]}; change models in Settings….`);
+        ctx.notices.push(t`Every role uses ${provider}:${DEFAULT_SETUP_MODELS[provider]}; change models in Settings….`);
         const keyName = providerKeyName(provider);
         if (keyName && !hasProviderKey(provider, environment)) {
-          ctx.notices.push(`Add your ${keyName} under API keys… before you ask for an HLD.`);
+          ctx.notices.push(t`Add your ${keyName} under API keys… before you ask for an HLD.`);
         }
       }),
     "session.writeSpec": (params) =>
@@ -1675,16 +1684,16 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       run(undefined, async (ctx) => {
         await setChatMode(new HarnessStore(root), mode);
         if (mode === "explain") {
-          ctx.notices.push("Explain mode: LarkCode only explains, and changes nothing until you switch back.");
+          ctx.notices.push(t`Explain mode: LarkCode only explains, and changes nothing until you switch back.`);
         }
       }),
     "session.compactChat": ({ focus }) =>
       actOnChat(
-        focus === undefined ? "Compact the conversation" : `Compact the conversation: ${focus}`,
+        focus === undefined ? t`Compact the conversation` : t`Compact the conversation: ${focus}`,
         async (ctx) => {
           const store = new HarnessStore(root);
           const role = (await isReadOnly(store)) ? "explainer" : "planner";
-          progress("Summarizing the conversation...");
+          progress(t`Summarizing the conversation...`);
           const result = await compactConversation({
             store,
             chat: await store.readChat(),
@@ -1695,18 +1704,16 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
           });
           ctx.notices.push(
             result === undefined
-              ? "There's nothing to compact: the conversation is still short, or is already a summary."
-              : `Compacted ${result.turns} exchange${result.turns === 1 ? "" : "s"}, from about ` +
-                  `${formatTokens(result.tokensBefore)} tokens to ${formatTokens(result.tokensAfter)}. ` +
-                  "Your next message sends the summary instead. The messages stay here for you.",
+              ? t`There's nothing to compact: the conversation is still short, or is already a summary.`
+              : t`Compacted ${result.turns} exchange${result.turns === 1 ? "" : "s"}, from about ${formatTokens(result.tokensBefore)} tokens to ${formatTokens(result.tokensAfter)}. Your next message sends the summary instead. The messages stay here for you.`,
           );
         },
       ),
     "session.clearChat": () =>
-      actOnChat("Clear the conversation", async (ctx) => {
+      actOnChat(t`Clear the conversation`, async (ctx) => {
         markStartsOver(ctx);
         ctx.notices.push(
-          "Cleared. I won't look back at the earlier messages. Your files, and the HLD, LLD and chunks of any task under way, are as they were.",
+          t`Cleared. I won't look back at the earlier messages. Your files, and the HLD, LLD and chunks of any task under way, are as they were.`,
         );
       }),
     "session.listFiles": () => listBrowsableFiles(root),
@@ -1722,16 +1729,16 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     "session.revertCommit": async ({ sha, files }) => {
       const commit = (await listChunkCommits(root)).find((c) => c.sha === sha);
       const title = commit?.title ?? sha.slice(0, 7);
-      const where = files === undefined ? "" : files.length === 1 ? ` in ${files[0]}` : ` in ${files.length} files`;
-      return act(`Revert "${title}"${where}`, async (ctx) => {
+      const where = files === undefined ? "" : files.length === 1 ? t` in ${files[0]}` : t` in ${files.length} files`;
+      return act(t`Revert "${title}"${where}`, async (ctx) => {
         const result = await revertChunkCommit(root, { commit: sha, files });
         ctx.notices.push(
-          `Reverted **${title}** in ${result.files.join(", ")} with a new commit (${result.sha.slice(0, 7)}).`,
+          t`Reverted **${title}** in ${result.files.join(", ")} with a new commit (${result.sha.slice(0, 7)}).`,
         );
       });
     },
     "session.takeOffer": ({ turnId, choice }) =>
-      act(OFFER_CHOICE_LABELS[choice], async (ctx) => {
+      act(textOf(OFFER_CHOICE_LABELS[choice]), async (ctx) => {
         await requireIdle();
         const offer = await takeChatOffer(root, turnId, choice);
         const attachments = await loadChatAttachments(root, offer.attachments);
@@ -1747,48 +1754,48 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     "session.approve": async () => act(await approveLabel(), approveAction),
     "session.plan": ({ feedback }) =>
       feedback === undefined
-        ? act("Write the LLD", (ctx) => writePlan(ctx, undefined))
+        ? act(t`Write the LLD`, (ctx) => writePlan(ctx, undefined))
         : run({ type: "message", text: feedback, mode: "plan" }, (ctx) => writePlan(ctx, feedback)),
-    "session.next": () => act("Next chunk", presentNext),
+    "session.next": () => act(t`Next chunk`, presentNext),
     "session.back": ({ discardEdits }) =>
-      act(discardEdits ? "Back, discarding my edits" : "Back", (ctx) => goBack(ctx, discardEdits)),
+      act(discardEdits ? t`Back, discarding my edits` : t`Back`, (ctx) => goBack(ctx, discardEdits)),
     "session.reject": async ({ reason, discardEdits }) =>
       act(await rejectLabel(reason), (ctx) => rejectAction(ctx, reason, discardEdits)),
-    "session.restart": ({ to }) => act(RESTART_LABELS[to], (ctx) => restart(ctx, to, undefined)),
+    "session.restart": ({ to }) => act(textOf(RESTART_LABELS[to]), (ctx) => restart(ctx, to, undefined)),
     "session.goToChunk": async ({ chunkId }) =>
-      act(`Go back to "${await chunkTitle(chunkId)}"`, (ctx) => reopenChunk(ctx, chunkId)),
+      act(t`Go back to "${await chunkTitle(chunkId)}"`, (ctx) => reopenChunk(ctx, chunkId)),
     "session.replan": ({ feedback }) =>
       feedback === undefined
-        ? act("Update the LLD", (ctx) => runReplan(ctx, undefined))
+        ? act(t`Update the LLD`, (ctx) => runReplan(ctx, undefined))
         : run({ type: "message", text: feedback, mode: "plan" }, (ctx) => runReplan(ctx, feedback)),
-    "session.startQuiz": () => act("Take the quiz", takeQuiz),
+    "session.startQuiz": () => act(t`Take the quiz`, takeQuiz),
     "session.submitQuiz": ({ answers }) =>
-      act("Submit quiz answers", async (ctx) => {
+      act(t`Submit quiz answers`, async (ctx) => {
         const { result } = await submitQuiz(root, answers, { signal: ctx.signal });
         ctx.notices.push(
           result.passed
-            ? `You passed the quiz (${percent(result.score)}). Approve the chunk when you're ready.`
-            : `Not passed yet: ${percent(result.score)}, and ${percent(result.passThreshold)} passes. Ask for new questions in the Quiz panel.`,
+            ? t`You passed the quiz (${percent(result.score)}). Approve the chunk when you're ready.`
+            : t`Not passed yet: ${percent(result.score)}, and ${percent(result.passThreshold)} passes. Ask for new questions in the Quiz panel.`,
         );
       }),
-    "session.skipQuiz": () => act("Skip the quiz", skipTheQuiz),
-    "session.startManualTests": () => act("Get manual tests", getManualTests),
+    "session.skipQuiz": () => act(t`Skip the quiz`, skipTheQuiz),
+    "session.startManualTests": () => act(t`Get manual tests`, getManualTests),
     "session.checkManualTests": ({ numbers, checked }) =>
       run(undefined, async () => {
         await checkManualTests(root, { numbers, checked });
       }),
-    "session.skipManualTests": () => act("Skip manual tests", skipTheManualTests),
+    "session.skipManualTests": () => act(t`Skip manual tests`, skipTheManualTests),
     "session.reexplain": ({ focus }) =>
-      act(focus ? `Re-explain: ${focus}` : "Re-explain", (ctx) => explainAgain(ctx, focus)),
+      act(focus ? t`Re-explain: ${focus}` : t`Re-explain`, (ctx) => explainAgain(ctx, focus)),
     "session.decideReviewItem": ({ item, decision }) =>
-      act(decision === "accept" ? `Accept item ${item}` : `Keep my code for item ${item}`, async (ctx) => {
+      act(decision === "accept" ? t`Accept item ${item}` : t`Keep my code for item ${item}`, async (ctx) => {
         await decideReviewItem(root, item, decision, { signal: ctx.signal });
         ctx.notices.push(
-          decision === "accept" ? `Applied item ${item} to your files.` : `Kept your code for item ${item}.`,
+          decision === "accept" ? t`Applied item ${item} to your files.` : t`Kept your code for item ${item}.`,
         );
       }),
     "session.answerReviewItem": (params) =>
-      act(`Answer item ${params.item}`, async (ctx) => {
+      act(t`Answer item ${params.item}`, async (ctx) => {
         const { item } = params;
         await answerReviewItem(root, item, "category" in params ? params.category : { text: params.text }, {
           providerFor: await providers(),
@@ -1796,15 +1803,15 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
           onProgress,
           signal: ctx.signal,
         });
-        ctx.notices.push(`Recorded your answer for item ${item}.`);
+        ctx.notices.push(t`Recorded your answer for item ${item}.`);
       }),
     "session.saveLayout": ({ layout }) =>
       run(undefined, async (ctx) => {
         await saveLayout(root, layout);
         ctx.notices.push(
           layout.preset === "custom"
-            ? "Saved this layout for this project."
-            : `Saved the ${layout.preset} layout as the project's layout.`,
+            ? t`Saved this layout for this project.`
+            : t`Saved the ${layout.preset} layout as the project's layout.`,
         );
       }),
     // Not `exclusive`: the user may answer while the next chunk is written. Only the queue changes here; the fix joins
@@ -1819,33 +1826,33 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     // approving one goes straight on to its first chunk, which is a step.
     "session.changeRequest": async ({ id, change }) => {
       if (change.type === "approve" && !running && (await isIdleNow())) {
-        return act("Approve what is added to the plan", (ctx) => changeRequestAction(ctx, id, change));
+        return act(t`Approve what is added to the plan`, (ctx) => changeRequestAction(ctx, id, change));
       }
       await changeBigRequest(root, id, change);
       await startPlanningIfWaiting();
       while (addingFixes) await addingFixes;
       return { notices: [], view: await readSessionView(root) };
     },
-    "session.startNextPlan": ({ id }) => act("Start next plan", (ctx) => startNextPlan(ctx, id)),
+    "session.startNextPlan": ({ id }) => act(t`Start next plan`, (ctx) => startNextPlan(ctx, id)),
     // Not `exclusive`: a step can run for many minutes, and the user mustn't have to wait for it to save.
     "session.saveSettings": async ({ settings, base }) => {
       const { changes } = await saveSettings(root, settings, base);
       void startPrefetchIfWaiting();
       const notice =
         changes.length === 0
-          ? "Nothing changed in the settings."
-          : `Saved the project's settings. ${changes.join(". ")}.`;
+          ? t`Nothing changed in the settings.`
+          : t`Saved the project's settings. ${changes.join(". ")}.`;
       return { notices: [notice], view: await readSessionView(root) };
     },
     "session.checkModels": () =>
-      exclusive("Testing the models", async (signal) => {
+      exclusive(t`Testing the models`, async (signal) => {
         const store = new HarnessStore(root);
-        if (!(await store.exists())) throw new LarkCodeError(`LarkCode isn't set up in ${root}. Set it up first.`);
+        if (!(await store.exists())) throw new LarkCodeError(t`LarkCode isn't set up in ${root}. Set it up first.`);
         const targets = modelCheckTargets(await store.readConfig());
         if (targets.length === 0) {
-          throw new LarkCodeError("No models are set yet. Choose one for each role, save, then test them.");
+          throw new LarkCodeError(t`No models are set yet. Choose one for each role, save, then test them.`);
         }
-        progress(`Testing ${targets.length} model${targets.length === 1 ? "" : "s"} with a sample planner prompt...`);
+        progress(t`Testing ${targets.length} model${targets.length === 1 ? "" : "s"} with a sample planner prompt...`);
         const results = await checkModels(targets, { env: await env(), fetch: options.fetch, trust, signal });
         return results.map(toModelCheckView);
       }),
@@ -1860,7 +1867,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     },
     "session.answerQuestion": async ({ questionId, answer }) => {
       const resolveAnswer = questions.get(questionId);
-      if (!resolveAnswer) throw new LarkCodeError("That question is no longer waiting for an answer.");
+      if (!resolveAnswer) throw new LarkCodeError(t`That question is no longer waiting for an answer.`);
       questions.delete(questionId);
       resolveAnswer(answer);
       return null;
@@ -1877,7 +1884,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     "session.discardResume": () =>
       run(undefined, async (ctx) => {
         await new HarnessStore(root).removeResumeJournal();
-        ctx.notices.push("Discarded the saved work. Running the step again starts from scratch.");
+        ctx.notices.push(t`Discarded the saved work. Running the step again starts from scratch.`);
       }),
   };
 
@@ -1975,7 +1982,7 @@ function refusedInExplainMode(root: string, handlers: SessionHandlers): SessionH
         : async (params) => {
             const store = new HarnessStore(root);
             if ((await store.exists()) && (await isReadOnly(store))) {
-              throw new ReadOnlyModeError(readOnlyMessage("do that"));
+              throw new ReadOnlyModeError(readOnlyMessage(t`do that`));
             }
             return handler(params);
           };
@@ -1993,20 +2000,20 @@ function toChunkCommitView(commit: ChunkCommit): ChunkCommitView {
 function toModelCheckView(result: ModelCheckResult): ModelCheckView {
   const model = `${result.ref.provider}:${result.ref.model}`;
   if (!result.ok) return { model, roles: result.roles, passed: false, details: [result.error] };
-  const tokens = `${result.usage.inputTokens ?? "?"} tokens in, ${result.usage.outputTokens ?? "?"} out`;
-  const attempt = result.attempts === 1 ? "first try" : `attempt ${result.attempts}`;
+  const tokens = t`${result.usage.inputTokens ?? "?"} tokens in, ${result.usage.outputTokens ?? "?"} out`;
+  const attempt = result.attempts === 1 ? t`first try` : t`attempt ${result.attempts}`;
   return {
     model,
     roles: result.roles,
     passed: true,
-    details: [`Valid output on the ${attempt} (${tokens}).`, ...result.warnings],
+    details: [t`Valid output on the ${attempt} (${tokens}).`, ...result.warnings],
   };
 }
 
-const RETRY_HINT = "Type “next” in the chat to try again.";
+const RETRY_HINT = msg("Type “next” in the chat to try again.");
 
 /** The same for an LLD that couldn't be written after the HLD's approval. */
-const RETRY_LLD_HINT = "Press Write the LLD to try again.";
+const RETRY_LLD_HINT = msg("Press Write the LLD to try again.");
 
 /**
  * An action's error for the app: a step at the wrong phase says where the session is and what to do in the app, and
@@ -2026,7 +2033,7 @@ function forUi(notices: readonly string[]): string[] {
 /** Says which earlier requests new work folds in, so the user sees nothing they asked for was dropped. */
 function foldedNotice(pending: readonly string[]): string {
   const list = pending.map((request) => `- ${request.replace(/\s+/g, " ").trim()}`).join("\n");
-  return `This covers your earlier request${pending.length === 1 ? "" : "s"} too, which ${pending.length === 1 ? "hasn't" : "haven't"} been started yet:\n${list}`;
+  return t`This covers your earlier request${pending.length === 1 ? "" : "s"} too, which ${pending.length === 1 ? "hasn't" : "haven't"} been started yet:\n${list}`;
 }
 
 function percent(fraction: number): string {
@@ -2058,32 +2065,32 @@ async function untilAborted(work: Promise<void> | undefined, signal: AbortSignal
   }
 }
 
-const LAST_CHUNK = "That was the last chunk: the whole plan is built.";
+const LAST_CHUNK = msg("That was the last chunk: the whole plan is built.");
 
 /** What happens once the user wants a big request in the plan. */
-const DRAFTING_NOTICE =
-  "I'm drafting what it changes in the HLD, the LLD and the chunks, in the background. I'll show you only that to " +
-  "review. Approved chunks stay approved.";
+const DRAFTING_NOTICE = msg(
+  "I'm drafting what it changes in the HLD, the LLD and the chunks, in the background. I'll show you only that to review. Approved chunks stay approved.",
+);
 
 /** The chat label of each Start over choice. */
-const RESTART_LABELS: Readonly<Record<RestartTarget, string>> = {
-  plan: "Start fresh from the LLD",
-  spec: "Start fresh from the HLD",
-  fresh: "Start a new task",
+const RESTART_LABELS: Readonly<Record<RestartTarget, Message>> = {
+  plan: msg("Start fresh from the LLD"),
+  spec: msg("Start fresh from the HLD"),
+  fresh: msg("Start a new task"),
 };
 
 /** A small change as the planner sized it up, without the request it is for. */
 type SmallSize = Omit<SmallChangeRequest, "request">;
 
 /** The step shown while each restart runs. */
-const RESTART_STEPS: Readonly<Record<RestartTarget, string>> = {
-  plan: "Saving a checkpoint, then taking the chunks out of your files...",
-  spec: "Saving a checkpoint, then taking the chunks out and dropping the LLD...",
-  fresh: "Saving a checkpoint, then clearing the task...",
+const RESTART_STEPS: Readonly<Record<RestartTarget, Message>> = {
+  plan: msg("Saving a checkpoint, then taking the chunks out of your files..."),
+  spec: msg("Saving a checkpoint, then taking the chunks out and dropping the LLD..."),
+  fresh: msg("Saving a checkpoint, then clearing the task..."),
 };
 
 /** The answers offered when the chat asks to read or run something; "always" is left out when it would save nothing. */
-export const PERMISSION_ANSWERS = { once: "Yes, this once", deny: "No" } as const;
+export const PERMISSION_ANSWERS = { once: msg("Yes, this once"), deny: msg("No") } as const;
 
 /**
  * The question the chat asks before it reads or runs something the permissions don't allow by themselves, and the
@@ -2093,28 +2100,28 @@ export function permissionQuestion(
   question: PermissionQuestion,
   context: { projectRoot: string; home: string },
 ): { text: string; suggestions: string[] } {
-  const text = `LarkCode wants to ${describeRequest(question.request, context)}. ${question.reason}. Allow it?`;
+  const text = t`LarkCode wants to ${describeRequest(question.request, context)}. ${question.reason}. Allow it?`;
   // A request an ask rule covers is asked about every time, whatever is allowed.
   const always = question.rule === undefined ? question.always.map((choice) => alwaysAnswer(choice, context)) : [];
-  return { text, suggestions: [PERMISSION_ANSWERS.once, ...always, PERMISSION_ANSWERS.deny] };
+  return { text, suggestions: [textOf(PERMISSION_ANSWERS.once), ...always, textOf(PERMISSION_ANSWERS.deny)] };
 }
 
 function alwaysAnswer(choice: AlwaysAllow, context: { projectRoot: string; home: string }): string {
-  if (choice.commandApproval) return "Yes, and always allow commands that only read in this project";
+  if (choice.commandApproval) return t`Yes, and always allow commands that only read in this project`;
   const saved = [
     ...choice.rules.map((rule) => {
       const program = /^Bash\((\S+):\*\)$/.exec(rule)?.[1];
-      return program === undefined ? `\`${rule}\`` : `every \`${program}\` command (\`${program} *\`)`;
+      return program === undefined ? `\`${rule}\`` : t`every \`${program}\` command (\`${program} *\`)`;
     }),
-    ...choice.directories.map((dir) => `the folder \`${displayPath(dir, context)}\``),
+    ...choice.directories.map((dir) => t`the folder \`${displayPath(dir, context)}\``),
   ];
-  return `Yes, and always allow ${saved.join(" and ")} in this project`;
+  return t`Yes, and always allow ${saved.join(t` and `)} in this project`;
 }
 
 /** What the user's answer to `permissionQuestion` means; anything typed in place of a suggestion is a no, passed on. */
 export function permissionAnswer(answer: string, suggestions: readonly string[]): PermissionAnswer {
-  if (answer === PERMISSION_ANSWERS.once) return { kind: "once" };
-  if (answer === PERMISSION_ANSWERS.deny || answer.trim() === "") return { kind: "deny" };
+  if (answer === textOf(PERMISSION_ANSWERS.once)) return { kind: "once" };
+  if (answer === textOf(PERMISSION_ANSWERS.deny) || answer.trim() === "") return { kind: "deny" };
   // "Yes, this once" comes before the choices of always.
   const suggestion = suggestions.indexOf(answer);
   return suggestion === -1 ? { kind: "deny", note: answer } : { kind: "always", choice: suggestion - 1 };

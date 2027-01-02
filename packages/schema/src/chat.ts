@@ -1,3 +1,4 @@
+import { type Message, msg } from "@larkcode/i18n";
 import { z } from "zod";
 import { ChatAttachmentSchema, MAX_CHAT_ATTACHMENTS } from "./attachment.js";
 import { LineRangeSchema } from "./chunk.js";
@@ -152,10 +153,10 @@ export const OfferChoiceSchema = z.enum(["plan", "split", "one-chunk"]);
 export type OfferChoice = z.infer<typeof OfferChoiceSchema>;
 
 /** What each choice is called on its button, and in the chat once it is pressed. */
-export const OFFER_CHOICE_LABELS: Readonly<Record<OfferChoice, string>> = {
-  plan: "Draft a full plan",
-  split: "Split into chunks by feature",
-  "one-chunk": "Do it in one chunk",
+export const OFFER_CHOICE_LABELS: Readonly<Record<OfferChoice, Message>> = {
+  plan: msg("Draft a full plan"),
+  split: msg("Split into chunks by feature"),
+  "one-chunk": msg("Do it in one chunk"),
 };
 
 /** One exchange in the chat: what started it, what LarkCode thought and did, and its reply. */

@@ -1,4 +1,5 @@
 import { LarkCodeError, type TerminalOutput } from "@larkcode/core";
+import { t } from "@larkcode/i18n";
 import { type RpcServer, TERMINAL_LIMIT, type TerminalSummary, type TerminalView } from "@larkcode/rpc";
 
 /** The part of a pseudo-terminal process (node-pty's `IPty`) the host uses; faked in tests. */
@@ -143,7 +144,7 @@ export function createTerminalHost(options: TerminalHostOptions): TerminalHost {
 
   const current = (terminalId: string): RunningTerminal => {
     const terminal = running.get(terminalId);
-    if (!terminal) throw new LarkCodeError("That terminal has ended. Open a new one.");
+    if (!terminal) throw new LarkCodeError(t`That terminal has ended. Open a new one.`);
     return terminal;
   };
 
@@ -168,7 +169,7 @@ export function createTerminalHost(options: TerminalHostOptions): TerminalHost {
 
   const start = ({ cwd, cols, rows }: { cwd: string; cols: number; rows: number }): TerminalView => {
     if (running.size >= TERMINAL_LIMIT)
-      throw new LarkCodeError(`${TERMINAL_LIMIT} terminals are open, the most a window runs. Close one first.`);
+      throw new LarkCodeError(t`${TERMINAL_LIMIT} terminals are open, the most a window runs. Close one first.`);
     const shell = defaultShell(options.platform, options.env);
     let pty: PtyProcess;
     try {
@@ -182,7 +183,7 @@ export function createTerminalHost(options: TerminalHostOptions): TerminalHost {
     } catch (err) {
       if (err instanceof LarkCodeError) throw err;
       throw new LarkCodeError(
-        `The terminal couldn't start ${shell.file}: ${err instanceof Error ? err.message : String(err)}`,
+        t`The terminal couldn't start ${shell.file}: ${err instanceof Error ? err.message : String(err)}`,
         { cause: err },
       );
     }
@@ -225,7 +226,7 @@ export function createTerminalHost(options: TerminalHostOptions): TerminalHost {
     outputs(cwd) {
       return [...running.values()]
         .filter((terminal) => terminal.cwd === cwd)
-        .map(({ pty, backlog }, i) => ({ name: `Terminal ${i + 1}`, pid: pty.pid, output: backlog }));
+        .map(({ pty, backlog }, i) => ({ name: t`Terminal ${i + 1}`, pid: pty.pid, output: backlog }));
     },
     write(terminalId, data) {
       current(terminalId).pty.write(data);

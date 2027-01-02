@@ -27,6 +27,8 @@ const GITHUB = {
 function handlers(overrides: Partial<MethodHandlers> = {}): MethodHandlers {
   const result = async () => done;
   return {
+    "app.language": async () => ({ setting: null, language: "en" }),
+    "app.setLanguage": async ({ setting }) => ({ setting, language: setting ?? "en" }),
     "app.listRecentProjects": async () => [],
     "app.currentProject": async () => null,
     "app.chooseProject": async () => null,

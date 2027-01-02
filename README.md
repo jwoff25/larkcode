@@ -154,6 +154,7 @@ package manager binary` if it isn't there. `node scripts/install.mjs` runs `core
 
 | Package                                             | Purpose                                                                    |
 | --------------------------------------------------- | -------------------------------------------------------------------------- |
+| [`@larkcode/i18n`](packages/i18n)                   | The languages LarkCode speaks, and its text in Japanese                    |
 | [`@larkcode/schema`](packages/schema)               | Schemas for every state folder file                                        |
 | [`@larkcode/providers`](packages/providers)         | `ModelProvider` interface, model adapters, structured output with retry    |
 | [`@larkcode/core`](packages/core)                   | Headless engine: state machine, the state folder's store, git, model roles |

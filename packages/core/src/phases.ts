@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import { assertNever, type ChunkId, type Config, type Cursor, manualTestMode, type Phase } from "@larkcode/schema";
 import type { CheckCache } from "./checks.js";
 import { LarkCodeError } from "./errors.js";
@@ -24,7 +25,7 @@ export async function moveTo(
   to: Phase,
   options: { now: () => Date; chunkId?: ChunkId | null; approvedSha?: string | null },
 ): Promise<Cursor> {
-  await assertNotReadOnly(store, `move the session to ${to}`);
+  await assertNotReadOnly(store, t`move the session to ${to}`);
   const next: Cursor = {
     phase: to,
     chunkId: options.chunkId === undefined ? cursor.chunkId : options.chunkId,
@@ -69,12 +70,12 @@ export class PhaseError extends LarkCodeError {
     /** Completes "Can't ... now", such as "go back". */
     readonly action: string,
   ) {
-    super(`Can't ${action} now: the session is at ${phase}. ${nextStepHint(phase)}`);
+    super(t`Can't ${action} now: the session is at ${phase}. ${nextStepHint(phase)}`);
   }
 
   /** The message for the desktop app: where the session is, in words, and what to do there. */
   get uiMessage(): string {
-    return `Can't ${this.action} now: ${phaseSummary(this.phase)} ${uiNextStepHint(this.phase)}`;
+    return t`Can't ${this.action} now: ${phaseSummary(this.phase)} ${uiNextStepHint(this.phase)}`;
   }
 }
 
@@ -82,38 +83,38 @@ export class PhaseError extends LarkCodeError {
 export function phaseSummary(phase: Phase): string {
   switch (phase) {
     case "INIT":
-      return "LarkCode isn't set up in this project yet.";
+      return t`LarkCode isn't set up in this project yet.`;
     case "SPEC":
-      return "no task is under way, so there is no High Level Design (HLD) yet.";
+      return t`no task is under way, so there is no High Level Design (HLD) yet.`;
     case "SPEC_REVIEW":
-      return "the High Level Design (HLD) is written and waiting for your review.";
+      return t`the High Level Design (HLD) is written and waiting for your review.`;
     case "ANSWER_KEY":
     case "PLAN":
-      return "the HLD is approved, and the Low Level Design (LLD) hasn't been written yet.";
+      return t`the HLD is approved, and the Low Level Design (LLD) hasn't been written yet.`;
     case "PLAN_REVIEW":
-      return "the LLD is written and waiting for your review; no chunk has been delivered yet.";
+      return t`the LLD is written and waiting for your review; no chunk has been delivered yet.`;
     case "GENERATE_CHUNK":
     case "PRESENT":
-      return "the LLD is approved and the next chunk hasn't been written yet.";
+      return t`the LLD is approved and the next chunk hasn't been written yet.`;
     case "ALTERNATIVE":
-      return "you sent the chunk back, and its new version hasn't been written yet.";
+      return t`you sent the chunk back, and its new version hasn't been written yet.`;
     case "QUIZ":
-      return "a chunk is in your files, waiting for its quiz.";
+      return t`a chunk is in your files, waiting for its quiz.`;
     case "VERIFY":
-      return "a chunk is in your files, waiting for its manual tests.";
+      return t`a chunk is in your files, waiting for its manual tests.`;
     case "AWAIT_DECISION":
-      return "a chunk is in your files, waiting for your decision.";
+      return t`a chunk is in your files, waiting for your decision.`;
     case "RECONCILE":
-      return "LarkCode reviewed your edits to the chunk and needs your answers.";
+      return t`LarkCode reviewed your edits to the chunk and needs your answers.`;
     case "REPLAN":
-      return "you changed direction, and the update to the rest of the LLD hasn't been written yet.";
+      return t`you changed direction, and the update to the rest of the LLD hasn't been written yet.`;
     case "REPLAN_REVIEW":
-      return "an update to the rest of the LLD is waiting for your review.";
+      return t`an update to the rest of the LLD is waiting for your review.`;
     case "CHECKPOINT":
     case "REWIND":
-      return `the session is at ${phase}, which this version of LarkCode doesn't support yet.`;
+      return t`the session is at ${phase}, which this version of LarkCode doesn't support yet.`;
     case "DONE":
-      return "every chunk is approved, so the task is finished.";
+      return t`every chunk is approved, so the task is finished.`;
     default:
       return assertNever(phase);
   }
@@ -123,37 +124,37 @@ export function phaseSummary(phase: Phase): string {
 export function uiNextStepHint(phase: Phase): string {
   switch (phase) {
     case "INIT":
-      return "Set the project up from the start screen.";
+      return t`Set the project up from the start screen.`;
     case "SPEC":
-      return "Describe what to build in the chat.";
+      return t`Describe what to build in the chat.`;
     case "SPEC_REVIEW":
-      return "Read it in the Plan tab, then approve it and I'll write the LLD, or tell me in the chat what to change.";
+      return t`Read it in the Plan tab, then approve it and I'll write the LLD, or tell me in the chat what to change.`;
     case "ANSWER_KEY":
     case "PLAN":
-      return "Press Write the LLD, or ask me in the chat to write it. To change the HLD first, ask me to go back to the HLD.";
+      return t`Press Write the LLD, or ask me in the chat to write it. To change the HLD first, ask me to go back to the HLD.`;
     case "PLAN_REVIEW":
-      return "Look it over in the Plan tab, then approve it, or tell me in the chat what to change.";
+      return t`Look it over in the Plan tab, then approve it, or tell me in the chat what to change.`;
     case "GENERATE_CHUNK":
     case "PRESENT":
     case "ALTERNATIVE":
-      return "Press Next, or ask me in the chat for the next chunk.";
+      return t`Press Next, or ask me in the chat for the next chunk.`;
     case "QUIZ":
-      return "Take or skip the quiz in the Quiz panel, or approve, reject or go back from the decision card.";
+      return t`Take or skip the quiz in the Quiz panel, or approve, reject or go back from the decision card.`;
     case "VERIFY":
-      return "Get the manual tests in the Manual tests panel and check each one off, or skip them where they are optional.";
+      return t`Get the manual tests in the Manual tests panel and check each one off, or skip them where they are optional.`;
     case "AWAIT_DECISION":
-      return "Review it in the Changes tab, then approve it, reject it or go back.";
+      return t`Review it in the Changes tab, then approve it, reject it or go back.`;
     case "RECONCILE":
-      return "Answer each item in the Review panel, then approve the chunk.";
+      return t`Answer each item in the Review panel, then approve the chunk.`;
     case "REPLAN":
-      return "Press Update the LLD, or go back to reopen the chunk.";
+      return t`Press Update the LLD, or go back to reopen the chunk.`;
     case "REPLAN_REVIEW":
-      return "Look over the changes in the Plan tab, then take them or keep the old LLD.";
+      return t`Look over the changes in the Plan tab, then take them or keep the old LLD.`;
     case "CHECKPOINT":
     case "REWIND":
-      return "Start fresh from the decision card's menu.";
+      return t`Start fresh from the decision card's menu.`;
     case "DONE":
-      return "Describe the next thing to build in the chat, or go back to reopen the last chunk.";
+      return t`Describe the next thing to build in the chat, or go back to reopen the last chunk.`;
     default:
       return assertNever(phase);
   }
@@ -174,10 +175,10 @@ export function withoutCliGuidance(text: string): string {
       .split("\n")
       .map((line) =>
         line
-          .split(/(?<=[.!?])\s+/)
-          .map(withoutCliCommand)
-          .filter((sentence) => sentence !== "")
-          .join(" "),
+          .split(/(?<=[.!?]\s+)|(?<=[。！？])/)
+          .map((sentence) => withoutCliCommand(sentence))
+          .join("")
+          .trimEnd(),
       )
       .filter((line) => line.trim() !== "")
       .join("\n")
@@ -188,6 +189,8 @@ export function withoutCliGuidance(text: string): string {
 
 /** A `larkcode` subcommand, such as `larkcode lld` or "larkcode restart spec" (the app's name is "LarkCode"). */
 const CLI_COMMAND = /\blarkcode\s+[a-z]/;
+
+const JAPANESE_TEXT = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
 
 /** The flags core's CLI messages mention, such as "Pass --feedback to change it". */
 const CLI_FLAG = /(?:^|[\s("`])--(?:feedback|discard-edits|reason|force)\b/;
@@ -201,50 +204,52 @@ function withoutCliCommand(sentence: string): string {
   const flag = CLI_FLAG.exec(sentence);
   const at = Math.min(command?.index ?? Number.POSITIVE_INFINITY, flag?.index ?? Number.POSITIVE_INFINITY);
   if (at === Number.POSITIVE_INFINITY) return sentence;
+  // Japanese puts the verb last, so what comes before the command isn't a clause of its own.
+  if (JAPANESE_TEXT.test(sentence)) return "";
   const before = sentence
     .slice(0, at)
     .replace(/["`'(]+$/, "")
     .replace(/(?:[\s:;,(—-]|\b(?:run|with|use|using|or|then|and|see|start|pass|try|type)\b)+$/i, "")
     .trim();
-  return before.split(/\s+/).length >= 4 ? `${before}.` : "";
+  return before.split(/\s+/).length >= 4 ? `${before}.${/\s*$/.exec(sentence)?.[0] ?? ""}` : "";
 }
 
 /** What the user should do next in `phase`, as one sentence for the CLI. */
 export function nextStepHint(phase: Phase): string {
   switch (phase) {
     case "INIT":
-      return 'Run "larkcode init".';
+      return t`Run "larkcode init".`;
     case "SPEC":
-      return 'Run "larkcode hld <what you want to build>", or "larkcode change <what>" for a small change.';
+      return t`Run "larkcode hld <what you want to build>", or "larkcode change <what>" for a small change.`;
     case "SPEC_REVIEW":
-      return 'Read the High Level Design (spec.md in the folder "larkcode status" shows; edit it if you like), then run "larkcode approve", or ask for changes with "larkcode hld --feedback <changes>".';
+      return t`Read the High Level Design (spec.md in the folder "larkcode status" shows; edit it if you like), then run "larkcode approve", or ask for changes with "larkcode hld --feedback <changes>".`;
     case "ANSWER_KEY":
     case "PLAN":
-      return 'Run "larkcode lld".';
+      return t`Run "larkcode lld".`;
     case "PLAN_REVIEW":
-      return 'Look over the Low Level Design and its chunks with "larkcode lld", then run "larkcode approve", or ask for changes with "larkcode lld --feedback <changes>".';
+      return t`Look over the Low Level Design and its chunks with "larkcode lld", then run "larkcode approve", or ask for changes with "larkcode lld --feedback <changes>".`;
     case "GENERATE_CHUNK":
     case "PRESENT":
-      return 'Run "larkcode next" to see the next chunk.';
+      return t`Run "larkcode next" to see the next chunk.`;
     case "AWAIT_DECISION":
-      return 'Review the chunk (it is in your files; "larkcode next" shows it again), then run "larkcode approve", "larkcode fix --problem <text>" to have something in it fixed, "larkcode reject [--reason <why>]" for a different approach, or "larkcode back" to undo it.';
+      return t`Review the chunk (it is in your files; "larkcode next" shows it again), then run "larkcode approve", "larkcode fix --problem <text>" to have something in it fixed, "larkcode reject [--reason <why>]" for a different approach, or "larkcode back" to undo it.`;
     case "RECONCILE":
-      return 'LarkCode has reviewed your edits to the chunk and needs you: see "larkcode review", answer its questions and accept or reject its proposals, then run "larkcode approve" (or "larkcode back" to keep reviewing the chunk).';
+      return t`LarkCode has reviewed your edits to the chunk and needs you: see "larkcode review", answer its questions and accept or reject its proposals, then run "larkcode approve" (or "larkcode back" to keep reviewing the chunk).`;
     case "ALTERNATIVE":
-      return 'You sent the chunk back. Run "larkcode next" to see its new version (or "larkcode back" to return to the previous chunk).';
+      return t`You sent the chunk back. Run "larkcode next" to see its new version (or "larkcode back" to return to the previous chunk).`;
     case "REPLAN":
-      return 'You changed direction, so the rest of the plan needs updating. Run "larkcode replan" (or "larkcode back" to reopen the chunk).';
+      return t`You changed direction, so the rest of the plan needs updating. Run "larkcode replan" (or "larkcode back" to reopen the chunk).`;
     case "REPLAN_REVIEW":
-      return 'Look over the plan changes with "larkcode replan", then run "larkcode approve" to take them or "larkcode reject" to keep the old plan, or ask for changes with "larkcode replan --feedback <changes>".';
+      return t`Look over the plan changes with "larkcode replan", then run "larkcode approve" to take them or "larkcode reject" to keep the old plan, or ask for changes with "larkcode replan --feedback <changes>".`;
     case "QUIZ":
-      return 'The chunk is in your files. Take its quiz with "larkcode quiz" ("larkcode reexplain" explains the chunk again). Where quizzes are optional, "larkcode quiz skip" or "larkcode approve" skips it; you can also "larkcode reject" the chunk or go "larkcode back".';
+      return t`The chunk is in your files. Take its quiz with "larkcode quiz" ("larkcode reexplain" explains the chunk again). Where quizzes are optional, "larkcode quiz skip" or "larkcode approve" skips it; you can also "larkcode reject" the chunk or go "larkcode back".`;
     case "VERIFY":
-      return 'The chunk is in your files. Get manual tests for it with "larkcode verify", try each one and check it off with "larkcode verify check <n>...", then run "larkcode approve". Where manual tests are optional, "larkcode verify skip" skips them; you can also "larkcode reject" the chunk or go "larkcode back".';
+      return t`The chunk is in your files. Get manual tests for it with "larkcode verify", try each one and check it off with "larkcode verify check <n>...", then run "larkcode approve". Where manual tests are optional, "larkcode verify skip" skips them; you can also "larkcode reject" the chunk or go "larkcode back".`;
     case "CHECKPOINT":
     case "REWIND":
-      return "This step isn't available in this version of LarkCode yet.";
+      return t`This step isn't available in this version of LarkCode yet.`;
     case "DONE":
-      return 'Every chunk is approved. Run "larkcode change <what>" for a small change, "larkcode back" to reopen the last one, or "larkcode init --force" to start another session.';
+      return t`Every chunk is approved. Run "larkcode change <what>" for a small change, "larkcode back" to reopen the last one, or "larkcode init --force" to start another session.`;
     default:
       return assertNever(phase);
   }

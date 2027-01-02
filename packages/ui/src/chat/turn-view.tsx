@@ -1,3 +1,4 @@
+import { type Message, msg, t, textOf } from "@larkcode/i18n";
 import {
   type ChatOffer,
   type ChatRoute,
@@ -9,20 +10,22 @@ import {
 } from "@larkcode/schema";
 import { memo, type ReactNode, useEffect, useState } from "react";
 import { Alert, Book, Check, ChevronRight, ListPlan, Pencil, Question, Spinner, Wrench } from "../icons.js";
+import { rich } from "../rich.js";
+import { useLanguage } from "../use-language.js";
 import type { LiveStep, LiveTurn, PendingQuestion } from "../use-session.js";
 import { type PendingAttachment, PendingAttachments, SavedAttachments } from "./attachments.js";
 import { CodeSelectionView } from "./code-selection-view.js";
 import { InlineMarkdown, Markdown } from "./markdown.js";
 
-const ROUTE_LABELS: Readonly<Record<ChatRoute, string>> = {
-  answer: "Answered",
-  quick: "Quick change",
-  plan: "Full plan",
-  offer: "Your choice",
-  feedback: "Feedback",
-  explain: "Explained",
-  session: "Moved the session",
-  context: "Conversation",
+const ROUTE_LABELS: Readonly<Record<ChatRoute, Message>> = {
+  answer: msg("Answered"),
+  quick: msg("Quick change"),
+  plan: msg("Full plan"),
+  offer: msg("Your choice"),
+  feedback: msg("Feedback"),
+  explain: msg("Explained"),
+  session: msg("Moved the session"),
+  context: msg("Conversation"),
 };
 
 /**
@@ -43,12 +46,12 @@ export function TriggerView({ trigger, pending }: { trigger: ChatTrigger; pendin
       <div className="chat-user-bubble">
         {trigger.mode === "plan" ? (
           <span className="chat-mode-tag">
-            <ListPlan size={11} /> Plan
+            <ListPlan size={11} /> {t`Plan`}
           </span>
         ) : null}
         {trigger.mode === "explain" ? (
           <span className="chat-mode-tag">
-            <Book size={11} /> Explain
+            <Book size={11} /> {t`Explain`}
           </span>
         ) : null}
         {trigger.attachments ? <SavedAttachments attachments={trigger.attachments} /> : null}
@@ -96,7 +99,7 @@ function ReasoningView({ text, isLive }: { text: string; isLive?: boolean }) {
     <Collapsible
       className="chat-reasoning"
       icon={isLive ? <Spinner size={12} /> : <ThoughtIcon />}
-      summary={isLive ? "Thinking…" : "Thought process"}
+      summary={isLive ? t`Thinking…` : t`Thought process`}
     >
       <div className="markdown chat-reasoning-text">
         <Markdown text={text} />
@@ -122,7 +125,11 @@ function StepIcon({ kind }: { kind: ChatStep["kind"] }) {
 function StepsView({ steps }: { steps: readonly ChatStep[] }) {
   const count = steps.length;
   return (
-    <Collapsible className="chat-steps" icon={<Wrench size={12} />} summary={`${count} step${count === 1 ? "" : "s"}`}>
+    <Collapsible
+      className="chat-steps"
+      icon={<Wrench size={12} />}
+      summary={count === 1 ? t`1 step` : t`${count} steps`}
+    >
       <ol className="chat-step-list">
         {steps.map((step, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed once written and may repeat an entry, so its position is part of its identity.
@@ -198,12 +205,13 @@ export const TurnView = memo(function TurnView({
   canTakeOffer: boolean;
   onTakeOffer: (turnId: string, choice: OfferChoice) => void;
 }) {
+  useLanguage(); // Memoised, so a change of language has to reach it by itself.
   const failed = turn.outcome !== "done";
   return (
     <article className="chat-turn" aria-label={turnLabel(turn.trigger)}>
       <TriggerView trigger={turn.trigger} />
       <div className={`chat-assistant${failed ? " is-failed" : ""}`}>
-        {turn.route ? <div className="chat-route">{ROUTE_LABELS[turn.route]}</div> : null}
+        {turn.route ? <div className="chat-route">{textOf(ROUTE_LABELS[turn.route])}</div> : null}
         {turn.reasoning ? <ReasoningView text={turn.reasoning} /> : null}
         {turn.steps.length > 0 ? <SavedStepsView steps={turn.steps} /> : null}
         <div className="chat-reply">
@@ -227,13 +235,13 @@ export const TurnView = memo(function TurnView({
                 disabled={!canTakeOffer}
                 onClick={() => onTakeOffer(turn.id, choice)}
               >
-                {OFFER_CHOICE_LABELS[choice]}
+                {textOf(OFFER_CHOICE_LABELS[choice])}
               </button>
             ))}
           </div>
         ) : null}
         {turn.offer && turn.offer.status !== "open" ? (
-          <p className="chat-offer-settled">{OFFER_SETTLED[turn.offer.status]}</p>
+          <p className="chat-offer-settled">{textOf(OFFER_SETTLED[turn.offer.status])}</p>
         ) : null}
       </div>
     </article>
@@ -246,12 +254,12 @@ function offerChoices(offer: ChatOffer): OfferChoice[] {
 }
 
 const OFFER_SETTLED = {
-  plan: "You chose a full plan.",
-  split: "You chose chunks split by feature.",
-  "one-chunk": "You chose one chunk.",
-  quick: "You chose a quick change.",
-  folded: "Folded into the next request, which covers both.",
-  dismissed: "Offer closed.",
+  plan: msg("You chose a full plan."),
+  split: msg("You chose chunks split by feature."),
+  "one-chunk": msg("You chose one chunk."),
+  quick: msg("You chose a quick change."),
+  folded: msg("Folded into the next request, which covers both."),
+  dismissed: msg("Offer closed."),
 } as const;
 
 /** What the live turn can do with the planner's question. */
@@ -289,7 +297,7 @@ function LiveStepsView({
     <Collapsible
       className="chat-steps"
       icon={isGroupRunning ? <Spinner size={12} /> : <Wrench size={12} />}
-      summary={`${group.length} step${group.length === 1 ? "" : "s"}`}
+      summary={group.length === 1 ? t`1 step` : t`${group.length} steps`}
       startsOpen
     >
       <ol className="chat-step-list">
@@ -352,7 +360,9 @@ export function LiveTurnView({
         ) : (
           <div className="chat-working" role="status">
             <Spinner size={12} />
-            <span className="chat-working-text">{steps.length === 0 && !live.reasoning ? "Thinking" : "Working"}</span>
+            <span className="chat-working-text">
+              {steps.length === 0 && !live.reasoning ? t`Thinking` : t`Working`}
+            </span>
             <span className="chat-elapsed">{formatElapsed(elapsed)}</span>
           </div>
         )}
@@ -369,9 +379,9 @@ export function QuestionCard({ question, onAnswer, onOther }: { question: Pendin
   const { suggestions } = question;
   const range = suggestions.length === 1 ? "1" : `1–${suggestions.length}`;
   return (
-    <section className="chat-question" aria-label="The planner has a question">
+    <section className="chat-question" aria-label={t`The planner has a question`}>
       <div className="chat-question-label">
-        <Question size={12} /> The planner has a question
+        <Question size={12} /> {t`The planner has a question`}
       </div>
       <div className="markdown chat-question-text">
         <Markdown text={question.question} />
@@ -396,26 +406,24 @@ export function QuestionCard({ question, onAnswer, onOther }: { question: Pendin
                 <span className="question-option-key" aria-hidden="true">
                   <Pencil size={11} />
                 </span>
-                <span>Other (type your own)</span>
+                <span>{t`Other (type your own)`}</span>
               </button>
             </li>
           </ol>
           <div className="question-footer">
-            <span className="chat-hint question-hint">Pick one, or type {range} or your own answer below.</span>
-            <button type="button" className="ghost" onClick={() => onAnswer("")}>
-              Let the planner decide
-            </button>
+            <span className="chat-hint question-hint">{rich`Pick one, or type ${range} or your own answer below.`}</span>
+            <button type="button" className="ghost" onClick={() => onAnswer("")}>{t`Let the planner decide`}</button>
           </div>
         </>
       ) : (
-        <p className="chat-hint">Answer below, or leave it blank and the planner decides.</p>
+        <p className="chat-hint">{t`Answer below, or leave it blank and the planner decides.`}</p>
       )}
     </section>
   );
 }
 
 function turnLabel(trigger: ChatTrigger): string {
-  return trigger.type === "message" ? "Your message" : trigger.label;
+  return trigger.type === "message" ? t`Your message` : trigger.label;
 }
 
 /** The time now, updated every second. */

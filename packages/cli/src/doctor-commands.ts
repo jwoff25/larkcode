@@ -14,6 +14,7 @@ import {
   UserKeyStore,
   withSavedKeys,
 } from "@larkcode/core";
+import { t } from "@larkcode/i18n";
 import { DEFAULT_API_KEY_ENV } from "@larkcode/providers";
 import { RoleSchema, SetupProviderSchema } from "@larkcode/schema";
 import { printBanner } from "./banner.js";
@@ -47,10 +48,10 @@ export async function doctorCommand(args: string[], io: Io): Promise<number> {
   printBanner(io);
   for (const check of checks) {
     io.out(`${STATUS_LABELS[check.status]} ${check.message}`);
-    if (check.fix) io.out(`     fix: ${check.fix}`);
+    if (check.fix) io.out(t`     fix: ${check.fix}`);
   }
   const failed = checks.filter((check) => check.status === "fail").length;
-  io.out(failed === 0 ? "LarkCode is ready." : `${failed} problem${failed === 1 ? "" : "s"} to fix first.`);
+  io.out(failed === 0 ? t`LarkCode is ready.` : t`${failed} problem${failed === 1 ? "" : "s"} to fix first.`);
   return failed === 0 ? 0 : 1;
 }
 
@@ -88,11 +89,11 @@ export async function doctorChecks(root: string, env: Io["env"], probe: DoctorPr
 
 function nodeCheck(version: string): DoctorCheck {
   const major = Number.parseInt(version, 10);
-  if (major >= MIN_NODE_MAJOR) return { status: "ok", message: `Node ${version}` };
+  if (major >= MIN_NODE_MAJOR) return { status: "ok", message: t`Node ${version}` };
   return {
     status: "fail",
-    message: `Node ${version} is too old; LarkCode needs ${MIN_NODE_MAJOR} or newer`,
-    fix: `install Node ${MIN_NODE_MAJOR} from https://nodejs.org (or "nvm install ${MIN_NODE_MAJOR}")`,
+    message: t`Node ${version} is too old; LarkCode needs ${MIN_NODE_MAJOR} or newer`,
+    fix: t`install Node ${MIN_NODE_MAJOR} from https://nodejs.org (or "nvm install ${MIN_NODE_MAJOR}")`,
   };
 }
 
@@ -101,8 +102,8 @@ async function gitCheck(root: string, probe: DoctorProbe): Promise<DoctorCheck> 
   if (version) return { status: "ok", message: version };
   return {
     status: "fail",
-    message: "git isn't installed (LarkCode keeps its checkpoints in git)",
-    fix: 'on a Mac run "xcode-select --install"; elsewhere install git from https://git-scm.com',
+    message: t`git isn't installed (LarkCode keeps its checkpoints in git)`,
+    fix: t`on a Mac run "xcode-select --install"; elsewhere install git from https://git-scm.com`,
   };
 }
 
@@ -111,21 +112,21 @@ async function identityCheck(root: string, probe: DoctorProbe): Promise<DoctorCh
     probe.run("git", ["config", "user.name"], root),
     probe.run("git", ["config", "user.email"], root),
   ]);
-  if (name && email) return { status: "ok", message: `git identity: ${name} <${email}>` };
+  if (name && email) return { status: "ok", message: t`git identity: ${name} <${email}>` };
   return {
     status: "warn",
-    message: "git has no name or email set, so checkpoints don't say who made them",
-    fix: 'git config --global user.name "Your Name" && git config --global user.email you@example.com',
+    message: t`git has no name or email set, so checkpoints don't say who made them`,
+    fix: t`git config --global user.name "Your Name" && git config --global user.email you@example.com`,
   };
 }
 
 async function pathCheck(probe: DoctorProbe): Promise<DoctorCheck> {
   const found = await probe.findOnPath("larkcode");
-  if (found) return { status: "ok", message: `larkcode is on your PATH (${found})` };
+  if (found) return { status: "ok", message: t`larkcode is on your PATH (${found})` };
   return {
     status: "warn",
-    message: "larkcode isn't on your PATH, so the Claude Code plugin can't run it",
-    fix: 'choose Install Command Line Tool… in the LarkCode app, or run "node scripts/install.mjs" in a LarkCode clone',
+    message: t`larkcode isn't on your PATH, so the Claude Code plugin can't run it`,
+    fix: t`choose Install Command Line Tool… in the LarkCode app, or run "node scripts/install.mjs" in a LarkCode clone`,
   };
 }
 
@@ -137,7 +138,7 @@ async function savedKeys(env: Io["env"]): Promise<{ keys: Record<string, string>
     if (!(err instanceof LarkCodeError)) throw err;
     return {
       keys: {},
-      check: { status: "fail", message: err.message, fix: `delete ${store.path}, then "larkcode keys set"` },
+      check: { status: "fail", message: err.message, fix: t`delete ${store.path}, then "larkcode keys set"` },
     };
   }
 }
@@ -147,16 +148,16 @@ function keysCheck(env: Io["env"], saved: Readonly<Record<string, string>>, isSi
   if (ready.length === 0 && !isSignedIn) {
     return {
       status: "warn",
-      message: "no API key found for any model provider (fine if you only use Ollama)",
-      fix: `larkcode keys set anthropic   (or ${keyedSetupProviders().join(", ")})`,
+      message: t`no API key found for any model provider (fine if you only use Ollama)`,
+      fix: t`larkcode keys set anthropic   (or ${keyedSetupProviders().join(", ")})`,
     };
   }
   const described = ready.map((provider) => {
     const name = DEFAULT_API_KEY_ENV[provider] ?? "";
-    return `${provider} (${(env[name] ?? "").trim() !== "" ? "environment" : "saved"})`;
+    return `${provider} (${(env[name] ?? "").trim() !== "" ? t`environment` : t`saved`})`;
   });
-  if (isSignedIn) described.push("chatgpt (signed in)");
-  return { status: "ok", message: `API keys: ${described.join(", ")}` };
+  if (isSignedIn) described.push(t`chatgpt (signed in)`);
+  return { status: "ok", message: t`API keys: ${described.join(", ")}` };
 }
 
 /** The project's models and their keys, when `root` is a LarkCode project. */
@@ -164,14 +165,14 @@ async function projectChecks(root: string, env: Io["env"], isSignedIn: boolean):
   await openProjectState(root);
   const store = new HarnessStore(root);
   if (!(await store.exists())) {
-    return [{ status: "info", message: `no LarkCode project in ${root} (run "larkcode init" in a project folder)` }];
+    return [{ status: "info", message: t`no LarkCode project in ${root} (run "larkcode init" in a project folder)` }];
   }
   const problems = await checkHarness(root);
   if (problems.length > 0) {
     return problems.map((problem) => ({
       status: "fail",
-      message: `LarkCode's ${problem.file} ${problem.message}`,
-      fix: "larkcode recover   (shows the ways to repair, restore or start fresh)",
+      message: t`LarkCode's ${problem.file} ${problem.message}`,
+      fix: t`larkcode recover   (shows the ways to repair, restore or start fresh)`,
     }));
   }
   const config = await store.readConfig();
@@ -180,15 +181,15 @@ async function projectChecks(root: string, env: Io["env"], isSignedIn: boolean):
   if (unset.length > 0) {
     checks.push({
       status: "fail",
-      message: `no model is set for: ${unset.join(", ")}`,
-      fix: `larkcode models anthropic   (or ${otherSetupProviders()}; or the desktop app's Settings)`,
+      message: t`no model is set for: ${unset.join(", ")}`,
+      fix: t`larkcode models anthropic   (or ${otherSetupProviders()}; or the desktop app's Settings)`,
     });
   }
   if (!isSignedIn && Object.values(config.models).some((ref) => ref?.provider === "chatgpt")) {
     checks.push({
       status: "fail",
-      message: "the project's models use your ChatGPT plan, and you aren't signed in",
-      fix: "larkcode chatgpt signin",
+      message: t`the project's models use your ChatGPT plan, and you aren't signed in`,
+      fix: t`larkcode chatgpt signin`,
     });
   }
   const missingKeys = new Set<string>();
@@ -199,15 +200,15 @@ async function projectChecks(root: string, env: Io["env"], isSignedIn: boolean):
   for (const name of missingKeys) {
     checks.push({
       status: "fail",
-      message: `the project's models need ${name}, which isn't set`,
-      fix: `larkcode keys set ${name}`,
+      message: t`the project's models need ${name}, which isn't set`,
+      fix: t`larkcode keys set ${name}`,
     });
   }
   if (checks.length === 0) {
     const models = [...new Set(Object.values(config.models).map((ref) => ref && `${ref.provider}:${ref.model}`))];
     checks.push({
       status: "ok",
-      message: `project models: ${models.join(", ")} (run "larkcode check-models" to try them)`,
+      message: t`project models: ${models.join(", ")} (run "larkcode check-models" to try them)`,
     });
   }
   return checks;
@@ -221,23 +222,21 @@ async function pnpmCheck(probe: DoctorProbe): Promise<DoctorCheck | undefined> {
   if (await probe.findOnPath("pnpm")) return undefined;
   return {
     status: "info",
-    message: "pnpm isn't on your PATH (only needed to build LarkCode from a clone)",
-    fix: "corepack enable pnpm   (with sudo if it says permission denied)",
+    message: t`pnpm isn't on your PATH (only needed to build LarkCode from a clone)`,
+    fix: t`corepack enable pnpm   (with sudo if it says permission denied)`,
   };
 }
 
 async function claudeCheck(root: string, probe: DoctorProbe): Promise<DoctorCheck> {
   const found = await probe.findOnPath("claude");
-  if (!found) return { status: "info", message: "Claude Code not found (only needed for the LarkCode plugin)" };
+  if (!found) return { status: "info", message: t`Claude Code not found (only needed for the LarkCode plugin)` };
   const plugins = await probe.run("claude", ["plugin", "list", "--json"], root);
   if (plugins?.includes('"larkcode@'))
-    return { status: "ok", message: "the LarkCode plugin is installed in Claude Code" };
+    return { status: "ok", message: t`the LarkCode plugin is installed in Claude Code` };
   return {
     status: "warn",
-    message: `Claude Code is installed (${found}), but the LarkCode plugin isn't`,
-    fix:
-      'in Claude Code, run "/plugin marketplace add jwoff25/larkcode" then "/plugin install larkcode@larkcode" (or ' +
-      'run "node scripts/install.mjs --plugin" in a LarkCode clone)',
+    message: t`Claude Code is installed (${found}), but the LarkCode plugin isn't`,
+    fix: t`in Claude Code, run "/plugin marketplace add jwoff25/larkcode" then "/plugin install larkcode@larkcode" (or run "node scripts/install.mjs --plugin" in a LarkCode clone)`,
   };
 }
 

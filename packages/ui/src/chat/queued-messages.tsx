@@ -1,5 +1,6 @@
-import { describeCodeSelection } from "@larkcode/schema";
+import { t } from "@larkcode/i18n";
 import { useState } from "react";
+import { selectionLabel } from "../code-selection.js";
 import { Book, ChevronRight, Close, Code, ListPlan, Paperclip, Pencil, TerminalIcon } from "../icons.js";
 import type { QueuedMessage } from "../use-session.js";
 import { PendingAttachments } from "./attachments.js";
@@ -25,24 +26,21 @@ export function QueuedMessages({ queue, isPaused, onEdit, onRemove, onResume }: 
     <section
       ref={scrollToShow}
       className={`chat-queue${isPaused ? " is-paused" : ""}${isOpen ? " is-open" : ""}`}
-      aria-label="Queued messages"
+      aria-label={t`Queued messages`}
     >
       <div className="chat-queue-head">
         <button
           type="button"
           className="ghost chat-queue-toggle"
           aria-expanded={isOpen}
-          title={isPaused ? "Waiting until you resume" : "Sent in order when LarkCode is free"}
+          title={isPaused ? t`Waiting until you resume` : t`Sent in order when LarkCode is free`}
           onClick={() => setOpen(!isOpen)}
         >
           <ChevronRight size={12} className="chat-queue-chevron" />
-          Queued messages ({queue.length}){isPaused ? " · paused" : ""}
+          {t`Queued messages (${queue.length})`}
+          {isPaused ? ` · ${t`paused`}` : ""}
         </button>
-        {isPaused ? (
-          <button type="button" className="ghost" onClick={onResume}>
-            Resume
-          </button>
-        ) : null}
+        {isPaused ? <button type="button" className="ghost" onClick={onResume}>{t`Resume`}</button> : null}
       </div>
       {isOpen ? (
         <ol>
@@ -65,29 +63,29 @@ function QueuedItem({ item, onEdit, onRemove }: { item: QueuedMessage; onEdit: (
           type="button"
           className="ghost chat-queue-line"
           aria-expanded={isOpen}
-          title={isOpen ? "Show less" : "Show the whole message"}
+          title={isOpen ? t`Show less` : t`Show the whole message`}
           onClick={() => setOpen(!isOpen)}
         >
           {item.mode === "plan" ? (
             <span className="chat-mode-tag">
-              <ListPlan size={11} /> Plan
+              <ListPlan size={11} /> {t`Plan`}
             </span>
           ) : null}
           {item.mode === "explain" ? (
             <span className="chat-mode-tag">
-              <Book size={11} /> Explain
+              <Book size={11} /> {t`Explain`}
             </span>
           ) : null}
           {!isOpen && attachments.length > 0 ? (
             <span className="chat-queue-extra">
               <Paperclip size={11} />
-              <span>{attachments.length === 1 ? attachments[0]?.name : `${attachments.length} files`}</span>
+              <span>{attachments.length === 1 ? attachments[0]?.name : t`${attachments.length} files`}</span>
             </span>
           ) : null}
           {!isOpen && code ? (
             <span className="chat-queue-extra">
               {code.view === "terminal" ? <TerminalIcon size={11} /> : <Code size={11} />}
-              <span>{describeCodeSelection(code)}</span>
+              <span>{selectionLabel(code)}</span>
             </span>
           ) : null}
           <span className="chat-queue-message">{item.text}</span>
@@ -102,8 +100,8 @@ function QueuedItem({ item, onEdit, onRemove }: { item: QueuedMessage; onEdit: (
       <button
         type="button"
         className="ghost chat-queue-button"
-        aria-label="Edit queued message"
-        title="Edit (moves it back to the chat box)"
+        aria-label={t`Edit queued message`}
+        title={t`Edit (moves it back to the chat box)`}
         onClick={onEdit}
       >
         <Pencil size={12} />
@@ -111,8 +109,8 @@ function QueuedItem({ item, onEdit, onRemove }: { item: QueuedMessage; onEdit: (
       <button
         type="button"
         className="ghost chat-queue-button"
-        aria-label="Remove queued message"
-        title="Remove"
+        aria-label={t`Remove queued message`}
+        title={t`Remove`}
         onClick={onRemove}
       >
         <Close size={12} />

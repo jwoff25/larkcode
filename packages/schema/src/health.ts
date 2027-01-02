@@ -1,3 +1,4 @@
+import { type Message, msg } from "@larkcode/i18n";
 import { z } from "zod";
 
 /**
@@ -25,9 +26,9 @@ export const RecoveryMethodSchema = z.enum(["repair", "restore", "reset"]);
 export type RecoveryMethod = z.infer<typeof RecoveryMethodSchema>;
 
 /** What a repair does about each kind of problem, in a sentence for the user. */
-export const HARNESS_REPAIR_HINTS: Readonly<Record<HarnessRepair, string>> = {
-  remove: "Repair sets it aside and starts it again.",
-  "drop-bad-lines": "Repair drops the bad lines and keeps the rest.",
-  "back-to-decision": "Repair takes the chunk back to its decision; approve it again to review your edits.",
-  restore: "Repair can't fix this: restore LarkCode's files from a checkpoint, or start fresh.",
+export const HARNESS_REPAIR_HINTS: Readonly<Record<HarnessRepair, Message>> = {
+  remove: msg("Repair sets it aside and starts it again."),
+  "drop-bad-lines": msg("Repair drops the bad lines and keeps the rest."),
+  "back-to-decision": msg("Repair takes the chunk back to its decision; approve it again to review your edits."),
+  restore: msg("Repair can't fix this: restore LarkCode's files from a checkpoint, or start fresh."),
 };

@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { ModelProvider } from "@larkcode/providers";
 import type { Budget, CheckStatus, ChunkId, PlanChunk, Stage } from "@larkcode/schema";
 import {
@@ -119,8 +120,7 @@ export async function writePlan(context: WritePlanContext): Promise<CheckedPlan>
     return toCheckedPlan(chunks, staged, true, input.budget, failure.index);
   }
   throw new LarkCodeError(
-    `No plan passed LarkCode's checks after ${MAX_PLAN_ROUNDS} attempts:\n${failures.map((i) => `  - ${i}`).join("\n")}\n` +
-      `Run "larkcode plan" to try again.`,
+    t`No plan passed LarkCode's checks after ${MAX_PLAN_ROUNDS} attempts:\n${failures.map((i) => `  - ${i}`).join("\n")}\nRun "larkcode plan" to try again.`,
   );
 }
 
@@ -133,15 +133,9 @@ function warnOversize(sizes: BudgetCheck, onProgress: (event: PlanEvent) => void
 function uncheckedWarning(failure: StageFailure, chunks: readonly PlannedChunk[]): string {
   const name = `"${chunks[failure.index]?.title ?? chunkIdAt(failure.index)}"`;
   if (failure.isEnvironment) {
-    return (
-      `LarkCode couldn't run the checks from ${name} on (${failure.summary}). That looks like the ` +
-      `environment rather than the code, so the plan is written without it. Check the "checks" commands in Settings.`
-    );
+    return t`LarkCode couldn't run the checks from ${name} on (${failure.summary}). That looks like the environment rather than the code, so the plan is written without it. Check the "checks" commands in Settings.`;
   }
-  return (
-    `After ${name} the project still didn't pass its checks (${failure.summary}). The plan is written anyway; ` +
-    `chunks from there on are unchecked, so expect to fix the build when you get there.`
-  );
+  return t`After ${name} the project still didn't pass its checks (${failure.summary}). The plan is written anyway; chunks from there on are unchecked, so expect to fix the build when you get there.`;
 }
 
 interface StagedChunk {

@@ -13,10 +13,11 @@ import {
   UserKeyStore,
   withSavedKeys,
 } from "@larkcode/core";
+import { msg, t, textOf } from "@larkcode/i18n";
 import { GitHubWriteAccessSchema } from "@larkcode/schema";
 import type { Io } from "./io.js";
 
-const USAGE = "Usage: larkcode github [access off|ask|allow] [--global] [--project <path>]";
+const USAGE = msg("Usage: larkcode github [access off|ask|allow] [--global] [--project <path>]");
 
 /**
  * `larkcode github`: shows the GitHub connection (where the token comes from and whose it is) and whether the chat
@@ -33,12 +34,12 @@ export async function githubCommand(args: string[], io: Io): Promise<number> {
   const store = new PermissionStore(defaultPermissionsFile(io.env));
   const [action, value, extra] = positionals;
   if (action === undefined) return status(store, io);
-  if (action !== "access" || extra !== undefined) throw new LarkCodeError(USAGE);
+  if (action !== "access" || extra !== undefined) throw new LarkCodeError(textOf(USAGE));
   const access = GitHubWriteAccessSchema.safeParse(value);
-  if (!access.success) throw new LarkCodeError(`github access takes off, ask or allow. ${USAGE}`);
+  if (!access.success) throw new LarkCodeError(t`github access takes off, ask or allow. ${textOf(USAGE)}`);
   if (access.data !== "off" && !io.ask) {
     throw new LarkCodeError(
-      `"larkcode github access" only turns writing on in a terminal, so an agent or a script can't give itself more access.`,
+      t`"larkcode github access" only turns writing on in a terminal, so an agent or a script can't give itself more access.`,
     );
   }
   const scope: PermissionScope =
@@ -46,8 +47,8 @@ export async function githubCommand(args: string[], io: Io): Promise<number> {
       ? { kind: "global" }
       : { kind: "project", projectRoot: isAbsolute(values.project) ? values.project : resolve(io.cwd, values.project) };
   await store.setGitHubWrite(scope, access.data);
-  const where = scope.kind === "global" ? "every project" : scope.projectRoot;
-  io.out(`Writing to GitHub for ${where}: ${describeAccess(access.data)}`);
+  const where = scope.kind === "global" ? t`every project` : scope.projectRoot;
+  io.out(t`Writing to GitHub for ${where}: ${describeAccess(access.data)}`);
   return 0;
 }
 
@@ -57,14 +58,14 @@ async function status(store: PermissionStore, io: Io): Promise<number> {
   const token = githubToken(env);
   const source =
     githubToken(io.env) !== undefined
-      ? "from the environment"
+      ? t`from the environment`
       : GITHUB_TOKEN_ENV in saved
-        ? "saved with larkcode keys"
+        ? t`saved with larkcode keys`
         : undefined;
   if (token === undefined) {
-    io.out("GitHub: no token. Public repositories can still be read, with GitHub's lower limits.");
-    io.out('Make a fine-grained personal access token on GitHub, then run "larkcode keys set github".');
-    io.out("See https://github.com/settings/personal-access-tokens/new and the LarkCode guide's GitHub page.");
+    io.out(t`GitHub: no token. Public repositories can still be read, with GitHub's lower limits.`);
+    io.out(t`Make a fine-grained personal access token on GitHub, then run "larkcode keys set github".`);
+    io.out(t`See https://github.com/settings/personal-access-tokens/new and the LarkCode guide's GitHub page.`);
   } else {
     try {
       const user = await new GitHubClient({
@@ -72,28 +73,28 @@ async function status(store: PermissionStore, io: Io): Promise<number> {
         ...(io.fetch ? { fetch: io.fetch } : {}),
         signal: io.signal,
       }).user();
-      io.out(`GitHub: connected as ${user.login} (token ${source}).`);
-      if (user.scopes) io.out(`Classic token scopes: ${user.scopes.join(", ") || "(none)"}`);
+      io.out(t`GitHub: connected as ${user.login} (token ${source}).`);
+      if (user.scopes) io.out(t`Classic token scopes: ${user.scopes.join(", ") || "(none)"}`);
     } catch (err) {
-      io.out(`GitHub: the token (${source}) didn't work: ${errorMessage(err)}`);
+      io.out(t`GitHub: the token (${source}) didn't work: ${errorMessage(err)}`);
     }
   }
   const [global, project] = await Promise.all([store.rulesFor({ kind: "global" }), store.forProject(io.cwd)]);
-  io.out(`Writing to GitHub: ${describeAccess(project.githubWrite ?? "off")}`);
+  io.out(t`Writing to GitHub: ${describeAccess(project.githubWrite ?? "off")}`);
   if (project.githubWrite !== (global.githubWrite ?? "off") && project.githubWrite !== undefined) {
-    io.out(`  (this folder's own setting; every project: ${global.githubWrite ?? "off"})`);
+    io.out(t`  (this folder's own setting; every project: ${global.githubWrite ?? "off"})`);
   }
-  if (project.repositories.length > 0) io.out(`Attached repositories: ${project.repositories.join(", ")}`);
+  if (project.repositories.length > 0) io.out(t`Attached repositories: ${project.repositories.join(", ")}`);
   return 0;
 }
 
 function describeAccess(access: "off" | "ask" | "allow"): string {
   switch (access) {
     case "ask":
-      return "ask each time";
+      return t`ask each time`;
     case "allow":
-      return "allowed without asking";
+      return t`allowed without asking`;
     default:
-      return "off (the chat only reads)";
+      return t`off (the chat only reads)`;
   }
 }

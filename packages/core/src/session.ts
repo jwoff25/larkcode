@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { t } from "@larkcode/i18n";
 import { type Checks, manualTestMode, type PlanChunk, type Review } from "@larkcode/schema";
 import { approveChunk, type ChunkApproval, finishReview } from "./approval.js";
 import { LarkCodeError } from "./errors.js";
@@ -40,7 +41,7 @@ export interface ApproveOptions extends SessionOptions {
  * @throws LarkCodeError when the session isn't waiting for an approval, or the review still needs the user.
  */
 export async function approve(projectRoot: string, options: ApproveOptions = {}): Promise<ApproveResult> {
-  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "approve anything");
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), t`approve anything`);
   const root = resolve(projectRoot);
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);
@@ -48,7 +49,7 @@ export async function approve(projectRoot: string, options: ApproveOptions = {})
   requirePhase(
     cursor,
     ["SPEC_REVIEW", "PLAN_REVIEW", "QUIZ", "VERIFY", "AWAIT_DECISION", "RECONCILE", "REPLAN_REVIEW"],
-    "approve anything",
+    t`approve anything`,
   );
   const git = new GitHelper(root, { signal: options.signal });
 
@@ -62,8 +63,7 @@ export async function approve(projectRoot: string, options: ApproveOptions = {})
     // before skipping the quiz rather than leave the session halfway.
     if (manualTestMode(await store.readConfig()) === "gated") {
       throw new LarkCodeError(
-        `This chunk has manual tests to check off after its quiz. Take the quiz ("larkcode quiz") or ` +
-          'skip it where quizzes are optional ("larkcode quiz skip"), then run "larkcode verify".',
+        t`This chunk has manual tests to check off after its quiz. Take the quiz ("larkcode quiz") or skip it where quizzes are optional ("larkcode quiz skip"), then run "larkcode verify".`,
       );
     }
     cursor = await leaveQuiz(store, cursor, { now });
@@ -90,7 +90,7 @@ export async function approve(projectRoot: string, options: ApproveOptions = {})
 
   const plan = await store.readPlan();
   const firstChunk = plan.chunks[0];
-  if (!firstChunk) throw new LarkCodeError('The plan has no chunks. Run "larkcode plan --feedback <changes>".');
+  if (!firstChunk) throw new LarkCodeError(t`The plan has no chunks. Run "larkcode plan --feedback <changes>".`);
   await moveTo(store, cursor, "GENERATE_CHUNK", { now, chunkId: firstChunk.id });
   return { approved: "plan", chunkCount: plan.chunks.length, firstChunk };
 }

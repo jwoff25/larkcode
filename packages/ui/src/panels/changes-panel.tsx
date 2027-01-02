@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { PresentedChunkView } from "@larkcode/rpc";
 import { isNewFile } from "@larkcode/schema";
 import { useEffect, useMemo, useState } from "react";
@@ -5,6 +6,7 @@ import { AnnotatedCode, type CodeRow } from "../annotated-code.js";
 import { annotationsForFile, unitTestNotes } from "../annotations.js";
 import { countChanges, parseDiffRows } from "../diff-rows.js";
 import { guideFor } from "../phase-actions.js";
+import { rich } from "../rich.js";
 import { useHarness, useSessionContext } from "../session-context.js";
 import { useRemovedTokens, useTokens } from "../use-tokens.js";
 import { useWorkspaceNav } from "../workspace-nav.js";
@@ -26,7 +28,7 @@ export function ChangesPanel() {
   if (!presented) {
     return (
       <div className="panel">
-        <p className="muted">No chunk is waiting for you. {guideFor(harness.phase).hint}</p>
+        <p className="muted">{rich`No chunk is waiting for you. ${guideFor(harness.phase).hint}`}</p>
       </div>
     );
   }
@@ -83,9 +85,10 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
       {/* The header sticks to the top while the code scrolls beneath it, so the file tabs and toggles stay in reach. */}
       <div className="toolbar changes-header" ref={setHeader}>
         {chunk.changes.length > 1 ? (
-          <span className="badge" title="This chunk changes more than one file">
-            {chunk.changes.length} files
-          </span>
+          <span
+            className="badge"
+            title={t`This chunk changes more than one file`}
+          >{rich`${chunk.changes.length} files`}</span>
         ) : null}
         <FileTabs chunk={chunk} selected={change.file} onSelect={(file) => select(file)} />
         <span className="muted">
@@ -93,18 +96,14 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
         </span>
         <NotesToggle />
         <fieldset className="segmented">
-          <legend className="visually-hidden">Show</legend>
-          <button type="button" aria-pressed={mode === "diff"} onClick={() => setMode("diff")}>
-            Diff
-          </button>
+          <legend className="visually-hidden">{t`Show`}</legend>
+          <button type="button" aria-pressed={mode === "diff"} onClick={() => setMode("diff")}>{t`Diff`}</button>
           <button
             type="button"
             aria-pressed={mode === "file"}
             disabled={content === null}
             onClick={() => setMode("file")}
-          >
-            Full file
-          </button>
+          >{t`Full file`}</button>
         </fieldset>
       </div>
       {about ? (
@@ -112,7 +111,7 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
           file={change.file}
           summary={about.summary}
           before={about.before}
-          note={isNewFile(change.patch) ? "New file" : undefined}
+          note={isNewFile(change.patch) ? t`New file` : undefined}
         />
       ) : null}
       <div className="changes-code" data-testid="changes-code">

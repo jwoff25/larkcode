@@ -1,6 +1,7 @@
+import { type Message, msg, t, textOf } from "@larkcode/i18n";
 import type { MenuCommand, RpcClient } from "@larkcode/rpc";
 import type { CodeSelection } from "@larkcode/schema";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiKeysDialog } from "./api-keys-dialog.js";
 import { useColorScheme } from "./color-scheme.js";
 import { GitHubDialog } from "./github-dialog.js";
@@ -12,6 +13,7 @@ import { SettingsDialog } from "./settings-dialog.js";
 import { SetupScreen } from "./setup-screen.js";
 import { StartScreen } from "./start-screen.js";
 import { StatusBar, Toast } from "./status-bar.js";
+import { useLanguage } from "./use-language.js";
 import { useSession } from "./use-session.js";
 import { Workspace } from "./workspace.js";
 
@@ -21,23 +23,28 @@ type Props = {
   highlighter?: Highlighter;
 };
 
-const BUSY_LABELS: Readonly<Record<SessionActionId, string>> = {
-  approve: "Approving",
-  reject: "Rejecting",
-  back: "Going back",
-  next: "Preparing the next chunk",
-  plan: "Writing the LLD",
-  replan: "Updating the LLD",
-  startQuiz: "Writing the quiz",
-  skipQuiz: "Skipping the quiz",
-  startManualTests: "Writing manual tests",
-  skipManualTests: "Skipping the manual tests",
-  reexplain: "Explaining the chunk again",
+const BUSY_LABELS: Readonly<Record<SessionActionId, Message>> = {
+  approve: msg("Approving"),
+  reject: msg("Rejecting"),
+  back: msg("Going back"),
+  next: msg("Preparing the next chunk"),
+  plan: msg("Writing the LLD"),
+  replan: msg("Updating the LLD"),
+  startQuiz: msg("Writing the quiz"),
+  skipQuiz: msg("Skipping the quiz"),
+  startManualTests: msg("Writing manual tests"),
+  skipManualTests: msg("Skipping the manual tests"),
+  reexplain: msg("Explaining the chunk again"),
 };
 
 /** The LarkCode UI for one window: the project picker, then the session in that project. */
 export function App({ client, highlighter }: Props) {
   const scheme = useColorScheme();
+  const language = useLanguage();
+  // The browser picks the glyphs and line breaks of the language by it: Japanese and Chinese share characters.
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
   const [isRejecting, setRejecting] = useState(false);
   const [discardEdits, setDiscardEdits] = useState(false);
   const [isConfirmingChange, setConfirmingChange] = useState(false);
@@ -63,7 +70,7 @@ export function App({ client, highlighter }: Props) {
     id: SessionActionId,
     options: { reason?: string; confirmed?: boolean } = {},
   ): Promise<boolean> => {
-    const label = BUSY_LABELS[id];
+    const label = textOf(BUSY_LABELS[id]);
     switch (id) {
       case "approve":
         if (!options.confirmed && (await changesApprovedChunk())) {
@@ -112,7 +119,7 @@ export function App({ client, highlighter }: Props) {
     // Settings live in `config.json`, so they need a set-up project. (A failed refresh shows its own error.)
     if (fresh?.harness) setSettingsProject(fresh.projectRoot);
     else if (fresh || !state.view)
-      controls.showNotice("Open a project that has LarkCode set up to change its settings.");
+      controls.showNotice(t`Open a project that has LarkCode set up to change its settings.`);
   };
 
   /** Shows the terminal panel in a set-up project, or hides it. */
@@ -199,6 +206,7 @@ export function App({ client, highlighter }: Props) {
     askAboutCode: setCodeQuestion,
     clearCodeQuestion: () => setCodeQuestion(undefined),
   };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the whole workspace shows text in `language`
   const content = useMemo(() => {
     if (!state.view) return <StartScreen onOpenApiKeys={() => setShowingKeys(true)} />;
     if (state.view.recovery) {
@@ -234,7 +242,7 @@ export function App({ client, highlighter }: Props) {
         }}
       />
     );
-  }, [state.view, scheme, isRejecting, discardEdits, keysVersion, terminal, client]);
+  }, [state.view, scheme, isRejecting, discardEdits, keysVersion, terminal, client, language]);
 
   return (
     <SessionContext.Provider value={context}>

@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { MessageImage, ModelProvider } from "@larkcode/providers";
 import type { Command, DesignFile, PlanChunk, Preview } from "@larkcode/schema";
 import { z } from "zod";
@@ -5,6 +6,7 @@ import { narrate, narrateOpen, trackActivity } from "./activity.js";
 import type { CheckWorktree } from "./checks.js";
 import { mocksOf, type SpecMock, splitDesignCode } from "./design-code.js";
 import { offPaletteIssues, renderDesignSystem, withColors } from "./design-system.js";
+import { isHeading } from "./document-language.js";
 import { errorMessage, LarkCodeError } from "./errors.js";
 import type { GitHelper } from "./git.js";
 import { captureMocks, type MockCapture, mockDifferences, mockShownBy, withoutApproved } from "./mock-compare.js";
@@ -259,7 +261,7 @@ const designComparePrompt: RolePrompt<DesignCompareInput, z.infer<typeof DesignC
 /** The HLD's design direction section from `spec.md`, or "" when it has none. */
 export function designDirectionOf(spec: string): string {
   const lines = spec.split("\n");
-  const start = lines.findIndex((line) => line.trim() === DESIGN_DIRECTION_HEADING);
+  const start = lines.findIndex((line) => isHeading(line, DESIGN_DIRECTION_HEADING));
   if (start === -1) return "";
   const end = lines.findIndex((line, i) => i > start && /^## /.test(line));
   return lines
@@ -494,8 +496,7 @@ function noteUnseenMocks(
   const unseen = unseenMocks(spec, chunk, captures, mocks);
   if (unseen.length === 0) return;
   narrate(
-    `The page I opened doesn't show ${unseen.map((screen) => `“${screen}”`).join(" or ")}, so that part of ` +
-      "the chunk wasn't measured against its mock. Compare it yourself when you try the chunk.",
+    t`The page I opened doesn't show ${unseen.map((screen) => `“${screen}”`).join(t` or `)}, so that part of the chunk wasn't measured against its mock. Compare it yourself when you try the chunk.`,
   );
 }
 
@@ -584,7 +585,7 @@ async function hiddenStates(
   const { sha, chunk, files } = reviewed;
   const address = context.preview?.url ?? "index.html";
   try {
-    const states = await trackActivity("Preparing the screens the first page doesn't show", () =>
+    const states = await trackActivity(t`Preparing the screens the first page doesn't show`, () =>
       openStates(context, renderPage, { writer: reviewer, git, sha, chunk, files, address, signal }),
     );
     if (states === undefined) return undefined;
@@ -593,7 +594,7 @@ async function hiddenStates(
   } catch (err) {
     if (signal?.aborted) throw err;
     narrate(
-      `I couldn't show the screens this chunk adds, so the design review only saw the first page: ${reason(err)}`,
+      t`I couldn't show the screens this chunk adds, so the design review only saw the first page: ${reason(err)}`,
     );
     return undefined;
   }
@@ -669,8 +670,7 @@ async function captureEarlierPages(
   } catch (err) {
     if (context.signal?.aborted) throw err;
     narrate(
-      "I couldn't open the page as it was before this chunk, so the design review may mention things that were " +
-        `already there: ${reason(err)}`,
+      t`I couldn't open the page as it was before this chunk, so the design review may mention things that were already there: ${reason(err)}`,
     );
     return NO_EARLIER_PAGES;
   }
@@ -680,12 +680,12 @@ async function captureEarlierPages(
 export async function renderedMocks(context: DesignReviewContext, renderPage: PageRenderer): Promise<MockCapture[]> {
   if (context.mocks.length === 0) return [];
   try {
-    return await trackActivity("Measuring the design's mocks", () =>
+    return await trackActivity(t`Measuring the design's mocks`, () =>
       captureMocks(renderPage, context.mocks, { viewports: viewportsFor(context.spec), signal: context.signal }),
     );
   } catch (err) {
     if (context.signal?.aborted) throw err;
-    narrate(`I couldn't open the HLD's mocks, so the page wasn't measured against them: ${reason(err)}`);
+    narrate(t`I couldn't open the HLD's mocks, so the page wasn't measured against them: ${reason(err)}`);
     return [];
   }
 }
@@ -700,13 +700,12 @@ async function capturePreview(
     const captures = await openPreview(context, renderPage, sha);
     if (captures !== undefined) return captures;
     narrate(
-      "The design review checked the code only: LarkCode doesn't know how to open this UI. Set a preview command " +
-        "and URL in Settings (or `checks.preview` in the project's config.json) to have it screenshotted.",
+      t`The design review checked the code only: LarkCode doesn't know how to open this UI. Set a preview command and URL in Settings (or \`checks.preview\` in the project's config.json) to have it screenshotted.`,
     );
     return [];
   } catch (err) {
     if (context.signal?.aborted) throw err;
-    narrate(`I couldn't open the page to screenshot it, so the design review checked the code only: ${reason(err)}`);
+    narrate(t`I couldn't open the page to screenshot it, so the design review checked the code only: ${reason(err)}`);
     return [];
   }
 }
@@ -725,7 +724,7 @@ export async function openPreview(
   const projectDir = await context.worktree.prepare(shownSha);
   const preview = context.preview ?? (await detectStaticPreview(projectDir));
   if (!preview) return undefined;
-  return trackActivity("Opening the page and taking screenshots", async () => {
+  return trackActivity(t`Opening the page and taking screenshots`, async () => {
     const running = await startPreview(preview, { projectDir, env: context.env, signal: context.signal });
     try {
       const capture = (url: string) =>
@@ -749,7 +748,7 @@ export async function openPreview(
 }
 
 function inState({ state }: PageCapture): string {
-  return state === undefined ? "" : ` in the state “${state}”`;
+  return state === undefined ? "" : t` in the state “${state}”`;
 }
 
 function reason(err: unknown): string {
@@ -777,7 +776,7 @@ async function lookAtScreenshots(
   const references = context.referenceImages.slice(-MAX_REVIEW_REFERENCES);
   const direction = directionFor(context);
   try {
-    const { value } = await trackActivity("Reviewing the design", () =>
+    const { value } = await trackActivity(t`Reviewing the design`, () =>
       runRole(
         context.reviewer,
         context.depth === "thorough" ? thoroughDesignReviewPrompt : designReviewPrompt,
@@ -788,12 +787,11 @@ async function lookAtScreenshots(
           images: [
             ...captures.map(
               (c) =>
-                `Screenshot ${c.state === undefined ? "" : `of the state “${c.state}”, opened on its own with made-up data, `}` +
-                `at the ${c.viewport.name} width (${c.viewport.width}px)`,
+                `Screenshot ${c.state === undefined ? "" : `of the state “${c.state}”, opened on its own with made-up data, `}at the ${c.viewport.name} width (${c.viewport.width}px)`,
             ),
             ...earlier.map((c) => `The page before this chunk, at the ${c.viewport.name} width`),
             ...shown.map((m) => `The approved mock “${m.mock.screen}” at the ${m.capture.viewport.name} width`),
-            ...references.map(() => "A design reference the user gave"),
+            ...references.map(() => `A design reference the user gave`),
           ],
           automatic,
           sentBack,
@@ -813,13 +811,12 @@ async function lookAtScreenshots(
     const problems = value.problems.filter(
       (p) => (sendsMinor || p.severity === "major") && !(showsStates && p.isFromThrowawayPage),
     );
-    narrate(`Design review: ${value.summary}`);
-    return problems.map((p) => `Design review, ${p.where}: ${p.problem} Fix: ${p.fix}`);
+    narrate(t`Design review: ${value.summary}`);
+    return problems.map((p) => t`Design review, ${p.where}: ${p.problem} Fix: ${p.fix}`);
   } catch (err) {
     if (context.signal?.aborted || !(err instanceof LarkCodeError)) throw err;
     narrateOpen(
-      `The design reviewer couldn't look at the screenshots (${err.message.split("\n")[0]}), so only the automatic ` +
-        "checks ran. Choose a planner model that reads images for the full review.",
+      t`The design reviewer couldn't look at the screenshots (${err.message.split("\n")[0]}), so only the automatic checks ran. Choose a planner model that reads images for the full review.`,
     );
     return [];
   }
@@ -845,7 +842,7 @@ async function spoiledBetween(
   const shown = [...new Set(after.map((capture) => mockShownBy(capture, mocks)))].filter((m) => m !== undefined);
   const { signal } = context;
   try {
-    const { value } = await trackActivity("Comparing the page before and after the last fixes", () =>
+    const { value } = await trackActivity(t`Comparing the page before and after the last fixes`, () =>
       runRole(
         context.reviewer,
         designComparePrompt,
@@ -865,20 +862,18 @@ async function spoiledBetween(
       ),
     );
     narrate(
-      `I compared the page before and after the last fixes, and it is ${value.keep === "after" ? "no worse" : "worse"} for ` +
-        `them:\n${value.widths.map(({ width, why }) => `- ${width}: ${why}`).join("\n")}`,
+      t`I compared the page before and after the last fixes, and it is ${value.keep === "after" ? t`no worse` : t`worse`} for them:\n${value.widths.map(({ width, why }) => `- ${width}: ${why}`).join("\n")}`,
     );
     if (value.keep === "after") {
       if (value.stillWrong.length > 0) {
         narrate(
-          "The rounds of fixes are used up, and this is still different from the approved design, so have a look at it " +
-            `yourself:\n${value.stillWrong.map((problem) => `- ${problem}`).join("\n")}`,
+          t`The rounds of fixes are used up, and this is still different from the approved design, so have a look at it yourself:\n${value.stillWrong.map((problem) => `- ${problem}`).join("\n")}`,
         );
       }
       return [];
     }
     const spoiled = value.spoiled.length > 0 ? value.spoiled : value.widths.map(({ width, why }) => `${width}: ${why}`);
-    return spoiled.map((problem) => `The last fixes made this worse: ${problem}`);
+    return spoiled.map((problem) => t`The last fixes made this worse: ${problem}`);
   } catch (err) {
     if (signal?.aborted || !(err instanceof LarkCodeError)) throw err;
     return [];

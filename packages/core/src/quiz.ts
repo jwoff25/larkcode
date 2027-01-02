@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { t } from "@larkcode/i18n";
 import type { ModelProvider } from "@larkcode/providers";
 import type { Chunk, Cursor, GradedAnswer, Quiz, QuizQuestion, QuizResult, QuizRound, Role } from "@larkcode/schema";
 import { changedCode } from "./changed-files.js";
@@ -58,11 +59,11 @@ export interface QuizRoundState {
  * @throws LarkCodeError at the wrong phase, when the quiz is already passed, or when the quizmaster fails.
  */
 export async function startQuiz(projectRoot: string, options: QuizOptions): Promise<QuizRoundState> {
-  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "start a quiz");
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), t`start a quiz`);
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
   const cursor = await store.readCursor();
-  requirePhase(cursor, ["QUIZ"], "take a quiz");
+  requirePhase(cursor, ["QUIZ"], t`take a quiz`);
   const plan = await store.readPlan();
   const { planChunk } = currentChunk(plan, cursor);
   const [chunk, config] = await Promise.all([store.readChunk(planChunk.id), store.readConfig()]);
@@ -73,7 +74,7 @@ export async function startQuiz(projectRoot: string, options: QuizOptions): Prom
     return { chunkId: chunk.id, round: last, roundNumber: quiz.rounds.length, isNew: false };
   }
   if (status === "passed") {
-    throw new LarkCodeError(`You already passed the quiz on chunk ${chunk.id}: run "larkcode approve" to approve it.`);
+    throw new LarkCodeError(t`You already passed the quiz on chunk ${chunk.id}: run "larkcode approve" to approve it.`);
   }
 
   const git = new GitHelper(root, { signal: options.signal });
@@ -128,19 +129,19 @@ export async function submitQuiz(
   responses: readonly string[],
   options: SessionOptions = {},
 ): Promise<QuizRoundState & { result: QuizResult }> {
-  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "grade a quiz");
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), t`grade a quiz`);
   const root = resolve(projectRoot);
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);
   const cursor = await store.readCursor();
-  requirePhase(cursor, ["QUIZ"], "answer a quiz");
+  requirePhase(cursor, ["QUIZ"], t`answer a quiz`);
   const { planChunk } = currentChunk(await store.readPlan(), cursor);
   const [chunk, config] = await Promise.all([store.readChunk(planChunk.id), store.readConfig()]);
   const quiz = await readCurrentQuiz(store, chunk);
   const open = quiz?.rounds.at(-1);
   if (!quiz || !open || open.result !== null) {
     throw new LarkCodeError(
-      `There are no quiz questions waiting for answers on chunk ${chunk.id}. Start with "larkcode quiz".`,
+      t`There are no quiz questions waiting for answers on chunk ${chunk.id}. Start with "larkcode quiz".`,
     );
   }
   const parsed = parseResponses(open.questions, responses);
@@ -170,14 +171,14 @@ export async function submitQuiz(
 function parseResponses(questions: readonly QuizQuestion[], responses: readonly string[]): string[] {
   if (responses.length !== questions.length) {
     throw new LarkCodeError(
-      `The quiz has ${questions.length} question${questions.length === 1 ? "" : "s"}; give one answer for each (you gave ${responses.length}).`,
+      t`The quiz has ${questions.length} question${questions.length === 1 ? "" : "s"}; give one answer for each (you gave ${responses.length}).`,
     );
   }
   const problems: string[] = [];
   const parsed = questions.map((question, i) => {
     const result = parseResponse(question, responses[i] ?? "");
     if (result.ok) return result.value;
-    problems.push(`Answer ${i + 1} ${result.error}.`);
+    problems.push(t`Answer ${i + 1} ${result.error}.`);
     return "";
   });
   if (problems.length > 0) throw new LarkCodeError(problems.join(" "));
@@ -198,8 +199,7 @@ export async function leaveQuiz(store: HarnessStore, cursor: Cursor, options: { 
   }
   if (config.quiz.mode === "gated") {
     throw new LarkCodeError(
-      `Chunk ${planChunk.id} has a quiz to pass before you can approve it: run "larkcode quiz". ` +
-        '(To make quizzes optional, run "larkcode config set quiz.mode optional" or use Settings.)',
+      t`Chunk ${planChunk.id} has a quiz to pass before you can approve it: run "larkcode quiz". (To make quizzes optional, run "larkcode config set quiz.mode optional" or use Settings.)`,
     );
   }
   await store.appendLog({ ts: options.now().toISOString(), type: "quiz", chunkId: planChunk.id, outcome: "skipped" });
@@ -212,9 +212,9 @@ export async function leaveQuiz(store: HarnessStore, cursor: Cursor, options: { 
  * @throws LarkCodeError at the wrong phase, or when the project gates on quizzes and the quiz isn't passed.
  */
 export async function skipQuiz(projectRoot: string, options: SessionOptions = {}): Promise<void> {
-  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "skip the quiz");
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), t`skip the quiz`);
   const store = new HarnessStore(resolve(projectRoot));
   const cursor = await store.readCursor();
-  requirePhase(cursor, ["QUIZ"], "skip a quiz");
+  requirePhase(cursor, ["QUIZ"], t`skip a quiz`);
   await leaveQuiz(store, cursor, { now: options.now ?? (() => new Date()) });
 }

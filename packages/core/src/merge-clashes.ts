@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { ModelProvider } from "@larkcode/providers";
 import type { PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
@@ -87,11 +88,18 @@ export async function settleClashes(
     pieces.flatMap((piece, i): Clash[] =>
       typeof piece === "string"
         ? []
-        : [{ path, ...piece, before: lastLines(textOf(pieces[i - 1])), after: firstLines(textOf(pieces[i + 1])) }],
+        : [
+            {
+              path,
+              ...piece,
+              before: lastLines(pieceText(pieces[i - 1])),
+              after: firstLines(pieceText(pieces[i + 1])),
+            },
+          ],
     ),
   );
   if (clashes.length > MAX_CLASHES) return undefined;
-  const settled = await trackActivity("Fitting the next chunk to the fix", () =>
+  const settled = await trackActivity(t`Fitting the next chunk to the fix`, () =>
     ask(chunker, { ...about, clashes }, signal),
   );
   if (settled === undefined) return undefined;
@@ -161,7 +169,7 @@ function markOf(line: string): string | undefined {
   return line.startsWith(mark.repeat(MERGE_MARK_SIZE)) ? mark : undefined;
 }
 
-function textOf(piece: Piece | undefined): string {
+function pieceText(piece: Piece | undefined): string {
   return typeof piece === "string" ? piece : "";
 }
 

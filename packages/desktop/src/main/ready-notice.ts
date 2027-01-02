@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import { assertNever } from "@larkcode/schema";
 
 /** Something a step finished that now waits for the user. */
@@ -39,31 +40,31 @@ export interface ReadyNotifier {
 export function readyNotice(step: ReadyStep, projectName: string): Notice {
   switch (step.kind) {
     case "hld":
-      return { title: `HLD ready in ${projectName}`, body: `${step.title} is ready to review.` };
+      return { title: t`HLD ready in ${projectName}`, body: t`${step.title} is ready to review.` };
     case "lld":
       return {
-        title: `LLD ready in ${projectName}`,
-        body: `The plan of ${step.chunkCount} chunk${step.chunkCount === 1 ? "" : "s"} is ready to review.`,
+        title: t`LLD ready in ${projectName}`,
+        body: t`The plan of ${step.chunkCount} chunk${step.chunkCount === 1 ? "" : "s"} is ready to review.`,
       };
     case "lld-changes":
       return {
-        title: `LLD changes ready in ${projectName}`,
-        body: "The proposed changes to the rest of the plan are ready to review.",
+        title: t`LLD changes ready in ${projectName}`,
+        body: t`The proposed changes to the rest of the plan are ready to review.`,
       };
     case "chunk":
       return {
-        title: `Chunk ready in ${projectName}`,
-        body: `${step.title} (${step.position} of ${step.total}) is ready to review.`,
+        title: t`Chunk ready in ${projectName}`,
+        body: t`${step.title} (${step.position} of ${step.total}) is ready to review.`,
       };
     case "quiz":
-      return { title: `Quiz ready in ${projectName}`, body: `The questions on ${step.chunkTitle} are ready.` };
+      return { title: t`Quiz ready in ${projectName}`, body: t`The questions on ${step.chunkTitle} are ready.` };
     case "manual-tests":
       return {
-        title: `Manual tests ready in ${projectName}`,
+        title: t`Manual tests ready in ${projectName}`,
         body:
           step.count === 0
-            ? `${step.chunkTitle} has nothing to test by hand yet.`
-            : `${step.chunkTitle} has ${step.count} manual test${step.count === 1 ? "" : "s"} to try.`,
+            ? t`${step.chunkTitle} has nothing to test by hand yet.`
+            : t`${step.chunkTitle} has ${step.count} manual test${step.count === 1 ? "" : "s"} to try.`,
       };
     default:
       return assertNever(step);

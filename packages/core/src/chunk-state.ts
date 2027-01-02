@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import { CHECKPOINT_REF_PREFIX, type Cursor, type Plan, type PlanChunk, REF_ROOT } from "@larkcode/schema";
 import { LarkCodeError } from "./errors.js";
 import { HARNESS_DIR } from "./store.js";
@@ -26,7 +27,7 @@ export function currentChunk(plan: Plan, cursor: Cursor): { planChunk: PlanChunk
   const planChunk = plan.chunks[index];
   if (!planChunk) {
     throw new LarkCodeError(
-      `cursor.json points at chunk ${cursor.chunkId ?? "(none)"}, which isn't in plan.json. Run "larkcode recover" to repair it or "larkcode plan" to plan again.`,
+      t`cursor.json points at chunk ${cursor.chunkId ?? "(none)"}, which isn't in plan.json. Run "larkcode recover" to repair it or "larkcode plan" to plan again.`,
     );
   }
   return { planChunk, index };

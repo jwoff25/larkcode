@@ -1,3 +1,4 @@
+import { LANGUAGES, type Message, msg } from "@larkcode/i18n";
 import { z } from "zod";
 import { ChunkingSchema } from "./answer-key.js";
 import { assertNever } from "./assert.js";
@@ -7,6 +8,13 @@ import { LayoutSettingSchema } from "./layout.js";
 /** Starting preset: `learn` teaches and gates on quizzes, `pro` is terse, `custom` sets each option. */
 export const ModeSchema = z.enum(["learn", "pro", "custom"]);
 export type Mode = z.infer<typeof ModeSchema>;
+
+/** What the user reads for a mode. */
+export const MODE_LABELS: Readonly<Record<Mode, Message>> = {
+  learn: msg("learn"),
+  pro: msg("pro"),
+  custom: msg("custom"),
+};
 
 /** How much the explainer says per chunk. */
 export const DepthSchema = z.enum(["teach", "brief"]);
@@ -21,6 +29,15 @@ export type ManualTestMode = z.infer<typeof ManualTestModeSchema>;
 /** The model roles; each can run on a different model. */
 export const RoleSchema = z.enum(["planner", "chunker", "explainer", "reconciler", "quizmaster"]);
 export type Role = z.infer<typeof RoleSchema>;
+
+/** What the user reads for a role; its settings are named by the role itself. */
+export const ROLE_LABELS: Readonly<Record<Role, Message>> = {
+  planner: msg("planner"),
+  chunker: msg("chunker"),
+  explainer: msg("explainer"),
+  reconciler: msg("reconciler"),
+  quizmaster: msg("quizmaster"),
+};
 
 /**
  * The model APIs LarkCode can talk to. `deepseek`, `qwen` (Alibaba Cloud Model Studio), `kimi` (Moonshot AI), `glm`
@@ -285,6 +302,9 @@ export function modelsForProvider(
 export const ModelsSchema = z.partialRecord(RoleSchema, ModelRefSchema);
 export type Models = z.infer<typeof ModelsSchema>;
 
+/** A language LarkCode can show its text in, and ask the models to write in. */
+export const LanguageSchema = z.enum(LANGUAGES);
+
 /** Changed-line budget per chunk; boilerplate chunks may go up to `boilerplateMax`. */
 export const BudgetSchema = z
   .strictObject({
@@ -396,6 +416,11 @@ export const ConfigSchema = z.strictObject({
    */
   manualTests: z.strictObject({ mode: ManualTestModeSchema }).optional(),
   budget: BudgetSchema,
+  /**
+   * The conversation language: what the models answer in, and write the plans, explanations and code comments in. Absent
+   * means the language LarkCode itself is shown in.
+   */
+  language: LanguageSchema.optional(),
   models: ModelsSchema,
   /** Absent until the planner writes a spec. */
   checks: ChecksSchema.optional(),
@@ -426,6 +451,8 @@ export const ProjectSettingsSchema = z.strictObject({
   quiz: ConfigSchema.shape.quiz,
   manualTests: z.strictObject({ mode: ManualTestModeSchema }),
   budget: BudgetSchema,
+  /** The conversation language. Absent means the language LarkCode itself is shown in. */
+  language: ConfigSchema.shape.language,
   models: ConfigSchema.shape.models,
   /** Absent means none are set, as before the planner writes a spec. */
   checks: ChecksSchema.optional(),
@@ -446,6 +473,7 @@ export function projectSettings(config: Config): ProjectSettings {
     quiz: config.quiz,
     manualTests: { mode: manualTestMode(config) },
     budget: config.budget,
+    ...(config.language === undefined ? {} : { language: config.language }),
     models: config.models,
     ...(config.checks === undefined ? {} : { checks: config.checks }),
     skills: { builtin: builtinSkillsOn(config) },
@@ -455,12 +483,19 @@ export function projectSettings(config: Config): ProjectSettings {
 }
 
 /**
- * `config` with `settings` in place of its own; the layout is kept. Settings without checks remove them; settings
- * without `skills`, `design` or `chunks` keep the config's. These are only written down when something in them is
+ * `config` with `settings` in place of its own; the layout is kept. Settings without checks or a
+ * conversation language remove them; settings without `skills`, `design` or `chunks` keep the config's. These are only written down when something in them is
  * turned off, since on is the default. Chunk settings that don't mention the lean start keep the config's.
  */
 export function withProjectSettings(config: Config, settings: ProjectSettings): Config {
-  const { checks: _oldChecks, skills: oldSkills, design: oldDesign, chunks: oldChunks, ...rest } = config;
+  const {
+    checks: _oldChecks,
+    language: _oldLanguage,
+    skills: oldSkills,
+    design: oldDesign,
+    chunks: oldChunks,
+    ...rest
+  } = config;
   const { skills = oldSkills, design = oldDesign, chunks = oldChunks, ...others } = settings;
   return {
     ...rest,

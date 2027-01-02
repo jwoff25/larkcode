@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { t } from "@larkcode/i18n";
 import { assertNever, type ThinkingEffort } from "@larkcode/schema";
 import {
   APICallError,
@@ -286,7 +287,7 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
       };
     } catch (err) {
       if (idle.signal.aborted) {
-        throw new ProviderRequestError(id, `no reply for ${formatSeconds(timeoutMs)}; the model stopped responding`, {
+        throw new ProviderRequestError(id, t`no reply for ${formatSeconds(timeoutMs)}; the model stopped responding`, {
           cause: err,
           hasStalled: true,
         });
@@ -295,15 +296,14 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
         const limit = formatSeconds(options.maxRequestMs ?? MAX_REQUEST_MS);
         throw new ProviderRequestError(
           id,
-          `request took longer than ${limit} while the model kept writing; it may be stuck repeating itself. ` +
-            "Try again, or set a lower maxOutputTokens for this model",
+          t`request took longer than ${limit} while the model kept writing; it may be stuck repeating itself. Try again, or set a lower maxOutputTokens for this model`,
           { cause: err },
         );
       }
-      if (request.signal?.aborted) throw new ProviderRequestError(id, "request was aborted", { cause: err });
+      if (request.signal?.aborted) throw new ProviderRequestError(id, t`request was aborted`, { cause: err });
       throw new ProviderRequestError(
         id,
-        `request failed: ${options.explainError?.(err) ?? streamedError(err) ?? errorMessage(err)}`,
+        t`request failed: ${options.explainError?.(err) ?? streamedError(err) ?? errorMessage(err)}`,
         {
           cause: err,
           isRefused: isRefusal(err),
@@ -555,7 +555,7 @@ function idleTimer(ms: number): { signal: AbortSignal; reset: () => void; stop: 
 
 /** "180s", or "30 min" for whole minutes. */
 function formatSeconds(ms: number): string {
-  return ms >= 60_000 && ms % 60_000 === 0 ? `${ms / 60_000} min` : `${ms / 1000}s`;
+  return ms >= 60_000 && ms % 60_000 === 0 ? t`${ms / 60_000} min` : `${ms / 1000}s`;
 }
 
 function jsonResponseFormat(

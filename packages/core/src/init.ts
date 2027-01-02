@@ -1,5 +1,6 @@
 import { mkdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
+import { t } from "@larkcode/i18n";
 import { type Config, defaultConfig, emptyPlan, type Mode, type Models } from "@larkcode/schema";
 import { writeAgentNotes } from "./agent-notes.js";
 import { LarkCodeError } from "./errors.js";
@@ -55,10 +56,10 @@ export async function initHarness(projectRoot: string, options: InitOptions = {}
   await openProjectState(root);
   const existed = await store.exists();
   if (existed && !options.force) {
-    throw new LarkCodeError(`LarkCode is already set up in ${root}. Use --force to start over.`);
+    throw new LarkCodeError(t`LarkCode is already set up in ${root}. Use --force to start over.`);
   }
   // Starting over would replace chat.json and with it explain mode, the one thing explain mode mustn't allow.
-  if (existed) await assertNotReadOnly(store, "start the session over");
+  if (existed) await assertNotReadOnly(store, t`start the session over`);
 
   await mkdir(root, { recursive: true });
   // Before the checkpoint, so it leaves out env files and installed packages from the start.

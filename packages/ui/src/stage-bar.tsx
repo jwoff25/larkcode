@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { HarnessView } from "@larkcode/rpc";
 import type { Phase } from "@larkcode/schema";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
@@ -40,8 +41,8 @@ export function stagesFor(
   const stages: Stage[] = [
     {
       key: "request",
-      label: "Request",
-      title: "What you asked for",
+      label: t`Request`,
+      title: t`What you asked for`,
       state: hasRequest || pastHld ? "done" : "current",
       panel: "plan",
       planView: "hld",
@@ -50,7 +51,7 @@ export function stagesFor(
     {
       key: "hld",
       label: "HLD",
-      title: "The High Level Design",
+      title: t`The High Level Design`,
       state: pastHld ? "done" : hasRequest ? "current" : "todo",
       panel: "plan",
       planView: "hld",
@@ -59,7 +60,7 @@ export function stagesFor(
     {
       key: "lld",
       label: "LLD",
-      title: "The Low Level Design and its chunks",
+      title: t`The Low Level Design and its chunks`,
       state: pastLld ? "done" : pastHld ? "current" : "todo",
       panel: "plan",
       planView: "lld",
@@ -80,11 +81,12 @@ export function stagesFor(
       (pastLld && !isCurrent && !isAhead && chunk.status === "approved") || (canGoForward && kept)
         ? chunk.id
         : undefined;
-    const note = chunk.status === "skipped" ? " (skipped)" : kept?.isApproved ? " (approved, kept for later)" : "";
+    const note =
+      chunk.status === "skipped" ? ` ${t`(skipped)`}` : kept?.isApproved ? ` ${t`(approved, kept for later)`}` : "";
     stages.push({
       key: `chunk-${chunk.id}`,
       label: String(i + 1),
-      title: `Chunk ${i + 1} of ${chunks.length}: ${chunk.title}${note}`,
+      title: t`Chunk ${i + 1} of ${chunks.length}: ${chunk.title}${note}`,
       state: isCurrent ? "current" : isFinished ? "done" : "todo",
       panel: isCurrent ? "changes" : "plan",
       planView: isCurrent ? undefined : "lld",
@@ -95,8 +97,8 @@ export function stagesFor(
   });
   stages.push({
     key: "done",
-    label: "Done",
-    title: "Every chunk approved",
+    label: t`Done`,
+    title: t`Every chunk approved`,
     state: isDone ? "current" : "todo",
     panel: "history",
     isChunk: false,
@@ -161,7 +163,7 @@ export function StageBar({ harness }: { harness: HarnessView }) {
     <nav
       ref={bar}
       className="stage-bar"
-      aria-label="Progress"
+      aria-label={t`Progress`}
       data-more-before={more.before}
       data-more-after={more.after}
       onScroll={measure}
@@ -182,10 +184,10 @@ export function StageBar({ harness }: { harness: HarnessView }) {
                   aria-current={stage.state === "current" ? "step" : undefined}
                   onClick={() => {
                     if (stage.goTo === undefined || isBusy) nav.show(stage.panel, stage.planView);
-                    else void controls.run(`Go to chunk ${stage.label}`, "session.goToChunk", { chunkId: stage.goTo });
+                    else void controls.run(t`Go to chunk ${stage.label}`, "session.goToChunk", { chunkId: stage.goTo });
                   }}
                 >
-                  {currentChunk ? `Chunk ${stage.label} of ${stages.filter((s) => s.isChunk).length}` : stage.label}
+                  {currentChunk ? t`Chunk ${stage.label} of ${stages.filter((s) => s.isChunk).length}` : stage.label}
                 </button>
               </li>
             </Fragment>

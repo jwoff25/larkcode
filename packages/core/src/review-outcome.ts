@@ -1,4 +1,6 @@
+import { type Language, textOf, translator } from "@larkcode/i18n";
 import type { Chunk, Plan, PlanChunk, ReplanTrigger, Review, ReviewItem } from "@larkcode/schema";
+import { DECISIONS_LOG_HEADING, decisionsLogAt } from "./document-language.js";
 
 /** A review item that still needs the user: an open question, or a proposal they haven't accepted or rejected. */
 export interface PendingItem {
@@ -69,14 +71,20 @@ export function withCorrections(conventions: string, earlier: readonly PlanChunk
  * `spec.md` with each spec change added to the end of its "Decisions log" section (which is the last section that
  * LarkCode writes), or to a new one when the user removed it.
  */
-export function withDecisions(spec: string, chunkTitle: string, changes: readonly string[]): string {
+export function withDecisions(
+  spec: string,
+  chunkTitle: string,
+  changes: readonly string[],
+  language: Language = "en",
+): string {
+  const say = translator(language);
   // Approving the same chunk again (after "larkcode back") must not log the same decision twice.
-  const fresh = [...new Set(changes.map((change) => `- **Changed during "${chunkTitle}"**: ${change.trim()}`))].filter(
-    (entry) => !`${spec}\n`.includes(`${entry}\n`),
-  );
+  const fresh = [
+    ...new Set(changes.map((change) => `- ${say`**Changed during "${chunkTitle}"**:`} ${change.trim()}`)),
+  ].filter((entry) => !`${spec}\n`.includes(`${entry}\n`));
   if (fresh.length === 0) return spec;
   const entries = fresh.join("\n");
-  const heading = /^## Decisions log\s*$/m.test(spec) ? "" : "\n\n## Decisions log";
+  const heading = decisionsLogAt(spec) !== undefined ? "" : `\n\n${textOf(DECISIONS_LOG_HEADING, language)}`;
   return `${spec.trimEnd()}${heading}\n${entries}\n`;
 }
 

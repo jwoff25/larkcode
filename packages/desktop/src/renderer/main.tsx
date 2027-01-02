@@ -12,4 +12,4 @@ declare global {
 
 const root = document.getElementById("root");
 if (!root) throw new Error("index.html has no #root element");
-mountApp(root, createRpcClient(window.larkcode));
+void mountApp(root, createRpcClient(window.larkcode));

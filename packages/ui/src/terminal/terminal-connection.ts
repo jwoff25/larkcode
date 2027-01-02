@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { RpcClient } from "@larkcode/rpc";
 
 /** The calls the terminal makes to the host. */
@@ -37,8 +38,8 @@ export interface TerminalConnection {
 
 /** Printed when the shell ends: `exitCode` is the shell's, or -1 when it was killed. */
 export function endedMessage(exitCode: number): string {
-  const what = exitCode === -1 ? "Shell ended." : `Shell exited with code ${exitCode}.`;
-  return `\r\n\x1b[2m[${what} Press Enter to start a new one.]\x1b[0m\r\n`;
+  const what = exitCode === -1 ? t`Shell ended.` : t`Shell exited with code ${exitCode}.`;
+  return t`\r\n\x1b[2m[${what} Press Enter to start a new one.]\x1b[0m\r\n`;
 }
 
 /**

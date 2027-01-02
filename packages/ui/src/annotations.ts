@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { Annotation, UnitTest } from "@larkcode/schema";
 
 /** A note shown beside the code: the explainer's annotations, plus the links between unit tests and the code. */
@@ -31,16 +32,16 @@ export function unitTestNotes(unitTests: readonly UnitTest[]): { note: CodeNote;
         file,
         range,
         kind: "test" as const,
-        text: `**${name}** checks \`${covers.name}\` in \`${covers.file}\`${where}.`,
+        text: t`**${name}** checks \`${covers.name}\` in \`${covers.file}\`${where}.`,
       },
       link: covers.range
-        ? { file: covers.file, line: covers.range.startLine, label: `Go to ${covers.name}` }
+        ? { file: covers.file, line: covers.range.startLine, label: t`Go to ${covers.name}` }
         : undefined,
     };
     if (!covers.range) return [onTest];
     const onCode = {
-      note: { file: covers.file, range: covers.range, kind: "tested" as const, text: `Checked by **${name}**.` },
-      link: { file, line: range.startLine, label: "Go to the test" },
+      note: { file: covers.file, range: covers.range, kind: "tested" as const, text: t`Checked by **${name}**.` },
+      link: { file, line: range.startLine, label: t`Go to the test` },
     };
     return [onTest, onCode];
   });
@@ -60,7 +61,7 @@ export function annotationsAtLine(annotations: readonly IndexedAnnotation[], lin
 
 /** "line 4" or "lines 4–9". */
 export function describeRange({ startLine, endLine }: CodeNote["range"]): string {
-  return startLine === endLine ? `line ${startLine}` : `lines ${startLine}–${endLine}`;
+  return startLine === endLine ? t`line ${startLine}` : t`lines ${startLine}–${endLine}`;
 }
 
 function span({ annotation: { range } }: IndexedAnnotation): number {

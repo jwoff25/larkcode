@@ -57,6 +57,12 @@ describe("testsFor", () => {
     expect(testsFor([`${CORE}/guides/go.md`], files)).toEqual([`${CORE}/c.test.ts`]);
   });
 
+  it("picks the translation test for a change to any package's code, which may show a new text", () => {
+    const files = new Map([...FILES, ["packages/i18n/src/ja.test.ts", ""]]);
+    expect(testsFor([`${CORE}/shape.ts`], files)).toContain("packages/i18n/src/ja.test.ts");
+    expect(testsFor([`${CORE}/shape.test.ts`, "scripts/x.mjs"], files)).not.toContain("packages/i18n/src/ja.test.ts");
+  });
+
   it("picks a package's tests when its settings changed, and every test when the dependencies did", () => {
     expect(testsFor(["packages/cli/package.json"], FILES)).toEqual(["packages/cli/src/run.test.ts"]);
     expect(testsFor(["pnpm-lock.yaml"], FILES)).toHaveLength(7);

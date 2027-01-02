@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import {
   type ChatAttachment,
   type ChatAttachmentUpload,
@@ -96,11 +97,11 @@ export function addAttachments(
   let error: string | undefined;
   for (const attachment of incoming) {
     if (attachments.length >= MAX_CHAT_ATTACHMENTS) {
-      error = `A message can carry at most ${MAX_CHAT_ATTACHMENTS} files.`;
+      error = t`A message can carry at most ${MAX_CHAT_ATTACHMENTS} files.`;
       break;
     }
     if (attachment.kind === "text" && textBytes + attachment.bytes > MAX_TEXT_ATTACHMENTS_TOTAL_BYTES) {
-      error = `Can't attach \`${attachment.name}\`: a message's text files can add up to at most ${formatBytes(MAX_TEXT_ATTACHMENTS_TOTAL_BYTES)}.`;
+      error = t`Can't attach \`${attachment.name}\`: a message's text files can add up to at most ${formatBytes(MAX_TEXT_ATTACHMENTS_TOTAL_BYTES)}.`;
       continue;
     }
     if (attachment.kind === "text") textBytes += attachment.bytes;
@@ -148,8 +149,8 @@ export function AttachmentChip({
         <button
           type="button"
           className="ghost attachment-remove"
-          aria-label={`Remove ${name}`}
-          title="Remove"
+          aria-label={t`Remove ${name}`}
+          title={t`Remove`}
           onClick={onRemove}
         >
           <Close size={11} />
@@ -169,7 +170,7 @@ export function PendingAttachments({
 }) {
   if (attachments.length === 0) return null;
   return (
-    <ul className="attachment-list" aria-label="Attached files">
+    <ul className="attachment-list" aria-label={t`Attached files`}>
       {attachments.map((a) =>
         a.previewUrl === undefined && "id" in a.source ? (
           <SavedAttachmentChip
@@ -241,7 +242,7 @@ function SavedAttachmentChip({ attachment, onRemove }: { attachment: ChatAttachm
 /** The files a sent message carried. */
 export function SavedAttachments({ attachments }: { attachments: readonly ChatAttachment[] }) {
   return (
-    <ul className="attachment-list" aria-label="Attached files">
+    <ul className="attachment-list" aria-label={t`Attached files`}>
       {attachments.map((a) => (
         <SavedAttachmentChip key={a.id} attachment={a} />
       ))}

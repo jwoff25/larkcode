@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { type Language, t } from "@larkcode/i18n";
 import type { ModelProvider } from "@larkcode/providers";
 import {
   ANSWER_KEY_REF,
@@ -17,6 +18,7 @@ import { forgetAdditions } from "./big-requests.js";
 import { logCheckRun } from "./call-log.js";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
 import { registryLookup } from "./dependency-versions.js";
+import { conversationLanguage } from "./document-language.js";
 import { type EntryPoint, findEntryPoints, missingEntryPoints } from "./entry-points.js";
 import { LarkCodeError } from "./errors.js";
 import { type FileContent, GitHelper } from "./git.js";
@@ -69,21 +71,21 @@ export interface PlanSessionResult {
  * @throws LarkCodeError at the wrong phase, when a model fails, or when checks still fail after the last attempt.
  */
 export async function planSession(projectRoot: string, options: PlanSessionOptions): Promise<PlanSessionResult> {
-  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "write the plan");
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), t`write the plan`);
   const root = resolve(projectRoot);
   const now = options.now ?? (() => new Date());
   const onProgress = options.onProgress ?? (() => {});
   const store = new HarnessStore(root);
   let cursor = await store.readCursor();
-  requirePhase(cursor, ["ANSWER_KEY", "PLAN", "PLAN_REVIEW"], "write a plan");
+  requirePhase(cursor, ["ANSWER_KEY", "PLAN", "PLAN_REVIEW"], t`write a plan`);
   if (cursor.phase === "PLAN_REVIEW" && options.feedback === undefined) {
-    throw new LarkCodeError('The plan is already written. Pass --feedback to change it, or run "larkcode approve".');
+    throw new LarkCodeError(t`The plan is already written. Pass --feedback to change it, or run "larkcode approve".`);
   }
   if (cursor.phase !== "PLAN_REVIEW" && options.feedback !== undefined) {
-    throw new LarkCodeError('There is no plan to give feedback on yet. Run "larkcode plan" without --feedback first.');
+    throw new LarkCodeError(t`There is no plan to give feedback on yet. Run "larkcode plan" without --feedback first.`);
   }
   const baseSha = cursor.approvedSha;
-  if (baseSha === null) throw new LarkCodeError('The spec has no approved checkpoint. Run "larkcode approve" first.');
+  if (baseSha === null) throw new LarkCodeError(t`The spec has no approved checkpoint. Run "larkcode approve" first.`);
 
   // A new plan replaces the old one's chunks, but not the fixes the user added to it: they join the new one.
   await requeueAddedFixes(store);
@@ -109,6 +111,7 @@ export async function planSession(projectRoot: string, options: PlanSessionOptio
       snapshot,
       explorer,
       budget: config.budget,
+      language: conversationLanguage(config),
       now,
     });
   }
@@ -212,18 +215,20 @@ async function outlineSession(
     snapshot: ProjectSnapshot;
     explorer: ProjectExplorer;
     budget: Budget;
+    language: Language;
     now: () => Date;
   },
 ): Promise<PlanSessionResult> {
-  const { git, baseSha, spec, project, snapshot, explorer, budget, now, feedback, fresh, quick, signal } = context;
+  const { git, baseSha, spec, project, snapshot, explorer, budget, language, now, feedback, fresh, quick, signal } =
+    context;
   const revising = cursor.phase === "PLAN_REVIEW" && feedback !== undefined;
   const drafts = await store.readDesignDrafts();
   const revision = revising && !fresh ? await currentOutline(store, drafts.lld, specTitle(spec), feedback) : undefined;
   const guidance = revising && fresh ? feedback : undefined;
   narrate(
     revising
-      ? "Revising the LLD and the chunks with your feedback."
-      : "Writing the LLD now: how the code will be laid out, then the chunks it will arrive in.",
+      ? t`Revising the LLD and the chunks with your feedback.`
+      : t`Writing the LLD now: how the code will be laid out, then the chunks it will arrive in.`,
   );
   const { design, chunks } = await writeOutline({
     chunker: context.providerFor("chunker"),
@@ -249,7 +254,7 @@ async function outlineSession(
   await Promise.all([
     store.writePlan(plan),
     store.writeAnswerKey(answerKey),
-    store.writeText(HARNESS_FILES.lld, renderLld(design, specTitle(spec))),
+    store.writeText(HARNESS_FILES.lld, renderLld(design, specTitle(spec), language)),
     store.writeDesignDrafts({ ...drafts, lld: design }),
   ]);
   if (cursor.phase === "PLAN_REVIEW") return { plan, answerKey };
@@ -273,7 +278,7 @@ async function currentOutline(
 
 /** The HLD's title: its first heading, for the LLD's own. */
 function specTitle(spec: string): string {
-  return /^# (.+)$/m.exec(spec)?.[1]?.trim() ?? "Low Level Design";
+  return /^# (.+)$/m.exec(spec)?.[1]?.trim() ?? t`Low Level Design`;
 }
 
 function snapshotFiles(snapshot: ProjectSnapshot): Map<string, string> {
@@ -297,7 +302,7 @@ const PLAN_NOTE_TITLES = 8;
 /** The note that says how the work was split: how many chunks, and their titles in order. */
 export function planNote(chunks: readonly Pick<PlanChunk, "title">[]): string {
   const shown = chunks.slice(0, PLAN_NOTE_TITLES).map((chunk, i) => `${i + 1}. ${chunk.title}`);
-  const more = chunks.length > PLAN_NOTE_TITLES ? `\n…and ${chunks.length - PLAN_NOTE_TITLES} more.` : "";
-  const count = chunks.length === 1 ? "one chunk" : `${chunks.length} chunks`;
-  return `I've split the work into ${count}, each small enough to read and check on its own:\n${shown.join("\n")}${more}`;
+  const more = chunks.length > PLAN_NOTE_TITLES ? t`\n…and ${chunks.length - PLAN_NOTE_TITLES} more.` : "";
+  const count = chunks.length === 1 ? t`one chunk` : t`${chunks.length} chunks`;
+  return t`I've split the work into ${count}, each small enough to read and check on its own:\n${shown.join("\n")}${more}`;
 }

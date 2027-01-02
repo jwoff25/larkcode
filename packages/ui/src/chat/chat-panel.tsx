@@ -1,3 +1,4 @@
+import { msg, t, textOf } from "@larkcode/i18n";
 import type { HarnessView } from "@larkcode/rpc";
 import { assertNever, type ChatMode, type OfferChoice, type Phase } from "@larkcode/schema";
 import {
@@ -19,6 +20,7 @@ import { FixPlaceCard } from "../fix-place.js";
 import { Alert, ArrowUp, Close, Lock, Paperclip, Question, Stop } from "../icons.js";
 import { guideFor } from "../phase-actions.js";
 import { openReviewQuestions, ReviewQuestionCard } from "../review-question.js";
+import { rich } from "../rich.js";
 import { useSessionContext } from "../session-context.js";
 import { StartOverConfirm, type StartOverTarget, startOverTargets } from "../start-over.js";
 import type { ConversationCommand } from "../use-session.js";
@@ -42,36 +44,36 @@ export function composerPlaceholder(
   isBusy = false,
   hasAttachments = false,
 ): string {
-  if (hasQuestion) return "Answer the planner's question…";
-  if (isBusy) return "Queue a message for when LarkCode is free…";
-  if (hasAttachments) return "Say what to do with the attached files…";
-  if (mode === "explain") return "Ask about the HLD, the LLD or the code…";
+  if (hasQuestion) return t`Answer the planner's question…`;
+  if (isBusy) return t`Queue a message for when LarkCode is free…`;
+  if (hasAttachments) return t`Say what to do with the attached files…`;
+  if (mode === "explain") return t`Ask about the HLD, the LLD or the code…`;
   switch (phase) {
     case "SPEC_REVIEW":
-      return "Ask for changes to the HLD…";
+      return t`Ask for changes to the HLD…`;
     case "PLAN_REVIEW":
-      return "Ask for changes to the LLD…";
+      return t`Ask for changes to the LLD…`;
     case "REPLAN_REVIEW":
-      return "Ask for changes to the updated LLD…";
+      return t`Ask for changes to the updated LLD…`;
     case "SPEC":
     case "DONE":
       return mode === "plan"
-        ? "Describe what to build. LarkCode drafts a High Level Design first…"
-        : "Ask a question or describe a change…";
+        ? t`Describe what to build. LarkCode drafts a High Level Design first…`
+        : t`Ask a question or describe a change…`;
     default:
-      return "Ask about this chunk or the LLD…";
+      return t`Ask about this chunk or the LLD…`;
   }
 }
 
 /** What a message about selected lines says when the user sends it without typing anything. */
-export const DEFAULT_CODE_QUESTION = "Explain these lines.";
+export const DEFAULT_CODE_QUESTION = msg("Explain these lines.");
 /** What a message about selected terminal output says when the user sends it without typing anything. */
-export const DEFAULT_OUTPUT_QUESTION = "Explain this output.";
+export const DEFAULT_OUTPUT_QUESTION = msg("Explain this output.");
 
 const EXAMPLES = [
-  "Explain how this project is organised",
-  "Add a --verbose flag to the CLI",
-  "Build a small REST API with tests",
+  msg("Explain how this project is organised"),
+  msg("Add a --verbose flag to the CLI"),
+  msg("Build a small REST API with tests"),
 ];
 
 type Props = {
@@ -147,7 +149,7 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
   /** Switches the chat's mode; resolves true once it is `next`. */
   const setMode = async (next: ChatMode): Promise<boolean> => {
     if (next === mode) return true;
-    return !isBusy && controls.run("Switching mode", "session.setChatMode", { mode: next });
+    return !isBusy && controls.run(t`Switching mode`, "session.setChatMode", { mode: next });
   };
 
   const setAttachments = (next: PendingAttachment[]) => {
@@ -167,7 +169,7 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
 
   const runConversationCommand = (command: ConversationCommand) => {
     if (command.name === "clear") setShowingCleared(false);
-    const typed = command.name === "compact" && command.focus ? `/compact ${command.focus}` : `/${command.name}`;
+    const typed = command.name === "compact" && command.focus ? t`/compact ${command.focus}` : `/${command.name}`;
     if (isBusy) controls.queueConversationCommand(typed, mode, command);
     else void controls.runConversationCommand(command);
   };
@@ -189,7 +191,7 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
         const asksReason = guideFor(harness.phase).actions.some((a) => a.id === "reject" && a.asksReason);
         if (effect.id === "reject" && argument === "" && asksReason) decision.setRejecting(true);
         else if (effect.id === "reexplain" && argument !== "")
-          await controls.run("Explaining the chunk again", "session.reexplain", { focus: argument });
+          await controls.run(t`Explaining the chunk again`, "session.reexplain", { focus: argument });
         else await runAction(effect.id, argument === "" ? {} : { reason: argument });
         return;
       }
@@ -235,7 +237,7 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
     // So is an answer to a review question; it is never blank.
     if (answering) {
       setAnsweringItem(undefined);
-      void controls.run("Recording your answer", "session.answerReviewItem", {
+      void controls.run(t`Recording your answer`, "session.answerReviewItem", {
         item: answering.number,
         text: message,
       });
@@ -251,7 +253,11 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
     setAttachError(undefined);
     clearCodeQuestion();
     const said =
-      message !== "" ? message : codeQuestion?.view === "terminal" ? DEFAULT_OUTPUT_QUESTION : DEFAULT_CODE_QUESTION;
+      message !== ""
+        ? message
+        : codeQuestion?.view === "terminal"
+          ? textOf(DEFAULT_OUTPUT_QUESTION)
+          : textOf(DEFAULT_CODE_QUESTION);
     if (isBusy) controls.queueMessage(said, messageMode, extras);
     else void controls.chat(said, messageMode, extras);
   };
@@ -275,7 +281,7 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
     void attach(files);
   };
 
-  const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
+  const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes(t`Files`);
   const onDragOver = (event: DragEvent<HTMLElement>) => {
     if (!hasFiles(event)) return;
     event.preventDefault();
@@ -355,14 +361,14 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
   return (
     <section
       className={`chat${isDragging ? " is-dropping" : ""}`}
-      aria-label="Chat"
+      aria-label={t`Chat`}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
       {isDragging ? (
         <div className="chat-drop-hint" aria-hidden="true">
-          <Paperclip size={18} /> Drop images or text files to attach them
+          <Paperclip size={18} /> {t`Drop images or text files to attach them`}
         </div>
       ) : null}
       <div
@@ -376,13 +382,10 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
         {turns.length === 0 && !state.live && !reviewQuestion ? (
           <div className="chat-empty">
             <BirdLogo size={44} />
-            <h2>What should we build in {projectName}?</h2>
-            <p>
-              Ask a question, or describe a change. Small changes arrive in a chunk or two for you to review; bigger
-              ones start with a plan.
-            </p>
+            <h2>{rich`What should we build in ${projectName}?`}</h2>
+            <p>{t`Ask a question, or describe a change. Small changes arrive in a chunk or two for you to review; bigger ones start with a plan.`}</p>
             <div className="chat-examples">
-              {EXAMPLES.map((example) => (
+              {EXAMPLES.map((example) => textOf(example)).map((example) => (
                 <button
                   key={example}
                   type="button"
@@ -401,7 +404,7 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
           <div className="chat-transcript">
             {clearedCount > 0 && !isShowingCleared ? (
               <button type="button" className="ghost chat-show-cleared" onClick={() => setShowingCleared(true)}>
-                Show {clearedCount} earlier {clearedCount === 1 ? "message" : "messages"}
+                {clearedCount === 1 ? t`Show 1 earlier message` : t`Show ${clearedCount} earlier messages`}
               </button>
             ) : null}
             {shownTurns.map((turn) => (
@@ -444,9 +447,7 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
           <div key={state.error} ref={scrollToShow} role="alert" className="chat-banner">
             <Alert size={13} />
             <span>{state.error}</span>
-            <button type="button" className="ghost" onClick={controls.dismissError}>
-              Dismiss
-            </button>
+            <button type="button" className="ghost" onClick={controls.dismissError}>{t`Dismiss`}</button>
           </div>
         ) : null}
         {placeQuestions.map((fix) => (
@@ -455,7 +456,7 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
         <BigRequestCards projectRoot={projectRoot} />
         <DecisionCard projectRoot={projectRoot} harness={harness} {...decision} />
         {startingOver && startOverTargets(harness).includes(startingOver) ? (
-          <section ref={scrollToShow} className="decision-card" aria-label="Start fresh">
+          <section ref={scrollToShow} className="decision-card" aria-label={t`Start fresh`}>
             <StartOverConfirm
               target={startingOver}
               disabled={isBusy || mode === "explain"}
@@ -493,12 +494,12 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
           {answering ? (
             <div className="code-selection review-answer-chip">
               <span className="review-answer-chip-text">
-                <Question size={12} /> Answering LarkCode's question about your edit
+                <Question size={12} /> {t`Answering LarkCode's question about your edit`}
               </span>
               <button
                 type="button"
                 className="ghost attachment-remove"
-                aria-label="Don't answer in the chat box"
+                aria-label={t`Don't answer in the chat box`}
                 onClick={() => setAnsweringItem(undefined)}
               >
                 <Close size={12} />
@@ -522,22 +523,18 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
             <p role="alert" className="attachment-error">
               <Alert size={12} />
               <span>{attachError}</span>
-              <button type="button" className="ghost" onClick={() => setAttachError(undefined)}>
-                Dismiss
-              </button>
+              <button type="button" className="ghost" onClick={() => setAttachError(undefined)}>{t`Dismiss`}</button>
             </p>
           ) : null}
           {slash.problem ? (
             <p role="alert" className="attachment-error">
               <Alert size={12} />
               <span>{slash.problem}</span>
-              <button type="button" className="ghost" onClick={slash.dismissProblem}>
-                Dismiss
-              </button>
+              <button type="button" className="ghost" onClick={slash.dismissProblem}>{t`Dismiss`}</button>
             </p>
           ) : null}
           <label htmlFor={inputId} className="visually-hidden">
-            {question || answering ? "Your answer" : "Message LarkCode"}
+            {question || answering ? t`Your answer` : t`Message LarkCode`}
           </label>
           <textarea
             id={inputId}
@@ -547,11 +544,11 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
             spellCheck
             placeholder={
               answering
-                ? "Say what this edit is, in your own words…"
+                ? t`Say what this edit is, in your own words…`
                 : codeQuestion && !question
                   ? codeQuestion.view === "terminal"
-                    ? "Ask about the selected output, or send to have it explained…"
-                    : "Ask about the selected lines, or send to have them explained…"
+                    ? t`Ask about the selected output, or send to have it explained…`
+                    : t`Ask about the selected lines, or send to have them explained…`
                   : composerPlaceholder(harness.phase, mode, question !== undefined, isBusy, attachments.length > 0)
             }
             aria-autocomplete="list"
@@ -570,7 +567,7 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
               type="file"
               multiple
               hidden
-              aria-label="Choose files to attach"
+              aria-label={t`Choose files to attach`}
               onChange={(event) => {
                 const files = [...(event.currentTarget.files ?? [])];
                 // Cleared so picking the same file again still counts as a change.
@@ -585,8 +582,8 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
             />
             <ModeMenu mode={mode} onChange={(next) => void setMode(next)} disabled={isBusy} />
             {mode === "explain" ? (
-              <span className="read-only-badge" title="Explain mode changes nothing in the project">
-                <Lock size={11} /> Read-only
+              <span className="read-only-badge" title={t`Explain mode changes nothing in the project`}>
+                <Lock size={11} /> {t`Read-only`}
               </span>
             ) : null}
             <span className="composer-hint">{isBusy && !question ? state.busy : null}</span>
@@ -595,8 +592,8 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
               <button
                 type="submit"
                 className="composer-send is-queue"
-                aria-label="Queue message"
-                title="Send when LarkCode is free (Enter)"
+                aria-label={t`Queue message`}
+                title={t`Send when LarkCode is free (Enter)`}
               >
                 <ArrowUp size={15} />
               </button>
@@ -605,7 +602,7 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
               <button
                 type="button"
                 className="composer-send is-stop"
-                aria-label="Stop"
+                aria-label={t`Stop`}
                 onClick={() => void controls.cancel()}
               >
                 <Stop size={14} />
@@ -614,7 +611,7 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
               <button
                 type="submit"
                 className="composer-send"
-                aria-label={question || answering ? "Send answer" : "Send"}
+                aria-label={question || answering ? t`Send answer` : t`Send`}
                 disabled={!canSend}
               >
                 <ArrowUp size={15} />

@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import { useMemo } from "react";
 import { summaryParts } from "../summary-diff.js";
 
@@ -22,11 +23,11 @@ export function FileSummaryCard({
   );
   const hasChanges = parts.some((part) => part.isChanged);
   return (
-    <section className="file-summary" aria-label={`About ${file}`}>
+    <section className="file-summary" aria-label={t`About ${file}`}>
       <p className="file-summary-title">
-        About this file
+        {t`About this file`}
         {note ? <span className="muted">{note}</span> : null}
-        {hasChanges ? <span className="file-summary-legend">Red: changed by this chunk</span> : null}
+        {hasChanges ? <span className="file-summary-legend">{t`Red: changed by this chunk`}</span> : null}
       </p>
       <p className="file-summary-text">
         {parts.map((part, i) =>

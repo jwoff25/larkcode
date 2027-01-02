@@ -40,6 +40,10 @@ async function windowSession(
   const pty = fakeSpawn();
   const recents = shared.recents ?? new RecentProjectsStore(join(await tempDir(), "recent.json"), vi.fn());
   const session = createWindowSession({
+    language: {
+      view: () => ({ setting: null, language: "en" }),
+      choose: async (setting) => ({ setting, language: setting ?? "en" }),
+    },
     notify,
     env: { SHELL: "/bin/zsh" },
     apiKeys: new ApiKeyStore(join(await tempDir(), "keys.json"), unavailableCipher, vi.fn()),

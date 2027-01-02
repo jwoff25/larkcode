@@ -1,5 +1,6 @@
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { apiKeyEnvNames, LarkCodeError, type UserKeyStore, withSavedKeys } from "@larkcode/core";
+import { t } from "@larkcode/i18n";
 import { DEFAULT_API_KEY_ENV } from "@larkcode/providers";
 import type { ApiKeysView, MethodHandlers } from "@larkcode/rpc";
 import { type Config, LAYOUT_FILE_VERSION, LayoutFileSchema, MAX_LAYOUT_FILE_BYTES } from "@larkcode/schema";
@@ -96,11 +97,11 @@ export function createLayoutFileHandlers(
       const path = await dialogs.chooseOpenPath();
       if (path === undefined) return null;
       if ((await stat(path)).size > MAX_LAYOUT_FILE_BYTES) {
-        throw new LarkCodeError(`${path} is too big to be a LarkCode layout.`);
+        throw new LarkCodeError(t`${path} is too big to be a LarkCode layout.`);
       }
       const parsed = LayoutFileSchema.safeParse(safeJson(await readFile(path, "utf8")));
       if (!parsed.success) {
-        throw new LarkCodeError(`${path} isn't a LarkCode layout file. Export one from Layout → Export… first.`);
+        throw new LarkCodeError(t`${path} isn't a LarkCode layout file. Export one from Layout → Export… first.`);
       }
       return parsed.data;
     },

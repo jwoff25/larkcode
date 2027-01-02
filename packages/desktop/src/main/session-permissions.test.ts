@@ -79,10 +79,10 @@ describe("chat tools in the desktop app", () => {
 
     expect(questions).toHaveLength(1);
     expect(questions[0]?.question).toMatch(/^LarkCode wants to read `.*notes\.txt`\. Outside the project/);
-    expect(questions[0]?.suggestions[0]).toBe(PERMISSION_ANSWERS.once);
+    expect(questions[0]?.suggestions[0]).toBe(PERMISSION_ANSWERS.once.message);
     const turn = result.view.harness?.chat.at(-1);
     expect(turn).toMatchObject({ route: "answer", reply: ["It says to remember the milk."] });
-    expect(turn?.steps).toContainEqual({ kind: "answer", text: PERMISSION_ANSWERS.once });
+    expect(turn?.steps).toContainEqual({ kind: "answer", text: PERMISSION_ANSWERS.once.message });
     expect(turn?.steps.some((step) => step.text.startsWith("Read `"))).toBe(true);
   });
 

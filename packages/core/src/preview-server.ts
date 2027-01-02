@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { isAbsolute, join, normalize, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import { t } from "@larkcode/i18n";
 import { PREVIEW_PORT_PLACEHOLDER, type Preview } from "@larkcode/schema";
 import { hasErrorCode } from "./errors.js";
 import { startCommand, stopProcesses } from "./process-group.js";
@@ -56,10 +57,10 @@ export async function startPreview(
   const port = String(await freePort());
   const url = preview.url.replaceAll(PREVIEW_PORT_PLACEHOLDER, port);
   if (!/^https?:\/\//i.test(url) || !URL.canParse(url)) {
-    throw new PreviewError(`The preview URL "${preview.url}" isn't an http(s) address.`);
+    throw new PreviewError(t`The preview URL "${preview.url}" isn't an http(s) address.`);
   }
   const [program, ...args] = preview.command.map((word) => word.replaceAll(PREVIEW_PORT_PLACEHOLDER, port));
-  if (program === undefined) throw new PreviewError("The preview command is empty.");
+  if (program === undefined) throw new PreviewError(t`The preview command is empty.`);
   const urls = await possibleUrls(url, args, port);
   const server = spawnServer(program, args, { ...options, env: { ...options.env, PORT: port } });
   try {
@@ -88,7 +89,7 @@ async function possibleUrls(url: string, args: readonly string[], freePort: stri
 function staticUrl(projectDir: string, path: string): string {
   const relative = normalize(path.replace(/^\.?\//, ""));
   if (isAbsolute(relative) || relative === ".." || relative.startsWith(`..${sep}`)) {
-    throw new PreviewError(`The preview page "${path}" is outside the project.`);
+    throw new PreviewError(t`The preview page "${path}" is outside the project.`);
   }
   return pathToFileURL(join(projectDir, relative)).href;
 }
@@ -162,12 +163,12 @@ async function waitForServer(
   while (Date.now() < deadline) {
     signal?.throwIfAborted();
     if (server.exited()) {
-      throw new PreviewError(`The preview server stopped before it served ${shown}:\n${server.output().trim()}`);
+      throw new PreviewError(t`The preview server stopped before it served ${shown}:\n${server.output().trim()}`);
     }
     for (const url of urls) if (await answers(url)) return url;
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
   }
   throw new PreviewError(
-    `The preview server didn't answer at ${shown} within ${PREVIEW_START_TIMEOUT_MS / 1000}s:\n${server.output().trim()}`,
+    t`The preview server didn't answer at ${shown} within ${PREVIEW_START_TIMEOUT_MS / 1000}s:\n${server.output().trim()}`,
   );
 }

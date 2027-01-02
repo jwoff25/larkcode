@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import { extractJson, StructuredOutputError } from "@larkcode/providers";
 import {
   AnnotationSchema,
@@ -64,8 +65,8 @@ export function explanationWithout(
   const best = answers.toSorted((a, b) => b.annotations.length - a.annotations.length)[0];
   narrate(
     best === undefined
-      ? "The explainer didn't manage to explain this chunk, so you see its code without notes. Ask me to explain it again if you'd like them."
-      : "Parts of this chunk's explanation didn't come out right, so I left those out. Ask me to explain it again if you miss something.",
+      ? t`The explainer didn't manage to explain this chunk, so you see its code without notes. Ask me to explain it again if you'd like them.`
+      : t`Parts of this chunk's explanation didn't come out right, so I left those out. Ask me to explain it again if you miss something.`,
   );
   return (
     best ?? {

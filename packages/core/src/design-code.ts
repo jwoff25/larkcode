@@ -13,7 +13,7 @@ export interface SpecMock {
 
 /** A mock's heading (when it has one) and its ```mock fence, as `renderMocks` writes them. */
 const MOCK_SECTION = new RegExp(
-  `(?:^### Mock \\d+: ([^\\r\\n]*)\\s+)?^\`\`\`${MOCK_FENCE_LANG}\\b([^\\r\\n]*)\\r?\\n([\\s\\S]*?)\\r?\\n\`\`\`[ \\t]*\\r?$`,
+  `(?:^### \\S+ \\d+: ([^\\r\\n]*)\\s+)?^\`\`\`${MOCK_FENCE_LANG}\\b([^\\r\\n]*)\\r?\\n([\\s\\S]*?)\\r?\\n\`\`\`[ \\t]*\\r?$`,
   "gm",
 );
 

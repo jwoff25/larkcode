@@ -4,6 +4,7 @@ import type { Dirent } from "node:fs";
 import { copyFile, lstat, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { type Message, msg, t, textOf } from "@larkcode/i18n";
 import { CHECKPOINT_REF_PREFIX, chatFileNamed, isTestFile, LEGACY_REF_ROOT, REF_ROOT } from "@larkcode/schema";
 import { trackActivity } from "./activity.js";
 import { binaryBlobOf, binaryStandIn } from "./binary-content.js";
@@ -109,13 +110,13 @@ export interface FileChange {
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 /** Files in the git folder that mean an operation is under way, with how to name it to the user. */
-const OPERATION_MARKERS: readonly (readonly [string, string])[] = [
-  ["MERGE_HEAD", "a merge"],
-  ["rebase-merge", "a rebase"],
-  ["rebase-apply", "a rebase or git am"],
-  ["CHERRY_PICK_HEAD", "a cherry-pick"],
-  ["REVERT_HEAD", "a revert"],
-  ["BISECT_LOG", "a bisect"],
+const OPERATION_MARKERS: readonly (readonly [string, Message])[] = [
+  ["MERGE_HEAD", msg("a merge")],
+  ["rebase-merge", msg("a rebase")],
+  ["rebase-apply", msg("a rebase or git am")],
+  ["CHERRY_PICK_HEAD", msg("a cherry-pick")],
+  ["REVERT_HEAD", msg("a revert")],
+  ["BISECT_LOG", msg("a bisect")],
 ];
 
 /** A line for `git update-index --index-info` that sets or (with mode 0) removes a path. */
@@ -230,7 +231,7 @@ export class GitHelper {
    */
   async checkpoint(label: string, message: string): Promise<Checkpoint> {
     if (!CHECKPOINT_LABEL_PATTERN.test(label)) throw new Error(`Invalid checkpoint label: ${JSON.stringify(label)}`);
-    return trackActivity("Saving a checkpoint of the project", () => this.writeCheckpoint(label, message));
+    return trackActivity(t`Saving a checkpoint of the project`, () => this.writeCheckpoint(label, message));
   }
 
   private async writeCheckpoint(label: string, message: string): Promise<Checkpoint> {
@@ -341,7 +342,7 @@ export class GitHelper {
     if (chatFile !== undefined) {
       const bytes = await readChatFile(this.cwd, chatFile);
       if (bytes === undefined) {
-        throw new LarkCodeError(`${path} should be the file ${chatFile} from the chat, but there is no such file.`);
+        throw new LarkCodeError(t`${path} should be the file ${chatFile} from the chat, but there is no such file.`);
       }
       return this.git(["hash-object", "-w", "--stdin"], { input: bytes });
     }
@@ -456,7 +457,7 @@ export class GitHelper {
   async operationInProgress(): Promise<string | undefined> {
     const { gitDir } = await this.paths();
     for (const [file, name] of OPERATION_MARKERS) {
-      if (await exists(join(gitDir, file))) return name;
+      if (await exists(join(gitDir, file))) return textOf(name);
     }
     return undefined;
   }
@@ -1001,7 +1002,7 @@ async function copyRealIndex(from: string, to: string): Promise<void> {
 
 function gitFailure(args: string[], result: GitResult): LarkCodeError {
   const detail = result.stderr.trim() || result.stdout.trim() || "no output";
-  return new LarkCodeError(`git ${args[0]} failed (exit ${result.exitCode}): ${detail}`);
+  return new LarkCodeError(t`git ${args[0]} failed (exit ${result.exitCode}): ${detail}`);
 }
 
 /** How one git process runs. */
@@ -1033,11 +1034,11 @@ function spawnGit(args: string[], options: RunGitOptions): Promise<GitResult> {
         if (!err) return resolve({ exitCode: 0, stdout, stderr });
         if (typeof err.code === "number") return resolve({ exitCode: err.code, stdout, stderr });
         if (hasErrorCode(err, "ENOENT")) {
-          const message = `Could not run git in ${cwd}. Check that git is installed and on PATH, and that the folder exists.`;
+          const message = t`Could not run git in ${cwd}. Check that git is installed and on PATH, and that the folder exists.`;
           return reject(new LarkCodeError(message, { cause: err }));
         }
         if (err.killed && !signal?.aborted) {
-          return reject(new LarkCodeError(`git ${args[0]} timed out after ${timeoutMs} ms`, { cause: err }));
+          return reject(new LarkCodeError(t`git ${args[0]} timed out after ${timeoutMs} ms`, { cause: err }));
         }
         reject(err);
       },

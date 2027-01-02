@@ -1,5 +1,6 @@
 import { readFile, realpath } from "node:fs/promises";
 import { dirname, join, posix, relative, resolve, sep } from "node:path";
+import { t } from "@larkcode/i18n";
 import { isInside } from "./command-files.js";
 import { hasErrorCode } from "./errors.js";
 import { userConfigDir } from "./user-config.js";
@@ -174,14 +175,16 @@ class InstructionLoader {
     if (real === undefined) {
       // An `@name` that isn't a file is just text, such as a mention of someone.
       if (importer && where.spec && /[./\\]/.test(where.spec)) {
-        this.problems.push(`${importer} imports ${where.spec}, which doesn't exist.`);
+        this.problems.push(t`${importer} imports ${where.spec}, which doesn't exist.`);
       }
       return;
     }
     if (this.seen.has(real)) return;
     if (importer && !isInside(where.base, real)) {
-      const folder = where.scope === "project" ? "the project" : "the home folder";
-      this.problems.push(`${importer} imports ${where.spec ?? label}, which is outside ${folder}, so it was left out.`);
+      const folder = where.scope === "project" ? t`the project` : t`the home folder`;
+      this.problems.push(
+        t`${importer} imports ${where.spec ?? label}, which is outside ${folder}, so it was left out.`,
+      );
       return;
     }
     this.seen.add(real);
@@ -191,7 +194,7 @@ class InstructionLoader {
     const depth = (where.depth ?? 0) + 1;
     for (const spec of findImports(raw)) {
       if (depth > MAX_IMPORT_DEPTH) {
-        this.problems.push(`${label} imports ${spec}, more than ${MAX_IMPORT_DEPTH} imports deep; it was left out.`);
+        this.problems.push(t`${label} imports ${spec}, more than ${MAX_IMPORT_DEPTH} imports deep; it was left out.`);
         continue;
       }
       const target = spec.startsWith("~/") ? join(this.home, spec.slice(2)) : resolve(dirname(path), spec);
@@ -202,13 +205,13 @@ class InstructionLoader {
   private add(file: InstructionFile): void {
     const text =
       file.text.length > MAX_INSTRUCTION_FILE_CHARS
-        ? `${file.text.slice(0, MAX_INSTRUCTION_FILE_CHARS)}\n[... the rest of ${file.label} was cut]`
+        ? t`${file.text.slice(0, MAX_INSTRUCTION_FILE_CHARS)}\n[... the rest of ${file.label} was cut]`
         : file.text;
     if (this.total + text.length > MAX_INSTRUCTIONS_CHARS) {
-      this.problems.push(`${file.label} was left out: the instructions passed ${MAX_INSTRUCTIONS_CHARS} characters.`);
+      this.problems.push(t`${file.label} was left out: the instructions passed ${MAX_INSTRUCTIONS_CHARS} characters.`);
       return;
     }
-    if (text !== file.text) this.problems.push(`${file.label} was cut to ${MAX_INSTRUCTION_FILE_CHARS} characters.`);
+    if (text !== file.text) this.problems.push(t`${file.label} was cut to ${MAX_INSTRUCTION_FILE_CHARS} characters.`);
     this.total += text.length;
     this.files.push({ ...file, text });
   }

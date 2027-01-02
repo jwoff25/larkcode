@@ -1,3 +1,4 @@
+import { formatLocale, t } from "@larkcode/i18n";
 import type { ChunkCommitView } from "@larkcode/rpc";
 import { useEffect, useRef, useState } from "react";
 import { useHarness, useSessionContext } from "../session-context.js";
@@ -49,7 +50,7 @@ export function HistoryPanel() {
 
   const revert = (commit: ChunkCommitView, target: RevertTarget) => {
     setConfirming(undefined);
-    const label = `Revert “${commit.title}”${target.file ? ` in ${target.file}` : ""}`;
+    const label = t`Revert “${commit.title}”${target.file ? t` in ${target.file}` : ""}`;
     void controls.run(label, "session.revertCommit", {
       sha: target.sha,
       ...(target.file ? { files: [target.file] } : {}),
@@ -59,17 +60,15 @@ export function HistoryPanel() {
   return (
     <div className="panel history">
       <div className="history-toolbar">
-        <h2>History</h2>
-        <button type="button" className="ghost" onClick={() => setReloads((n) => n + 1)}>
-          Refresh
-        </button>
+        <h2>{t`History`}</h2>
+        <button type="button" className="ghost" onClick={() => setReloads((n) => n + 1)}>{t`Refresh`}</button>
       </div>
-      <p className="muted">
-        Each approved chunk is a commit on your branch. Reverting adds a new commit that undoes it, so nothing is lost.
-      </p>
+      <p className="muted">{t`Each approved chunk is a commit on your branch. Reverting adds a new commit that undoes it, so nothing is lost.`}</p>
       {error ? <p className="error">{error}</p> : null}
-      {commits === undefined && !error ? <p className="muted">Reading the history...</p> : null}
-      {commits?.length === 0 ? <p className="muted">No chunks committed yet: approve a chunk to see it here.</p> : null}
+      {commits === undefined && !error ? <p className="muted">{t`Reading the history...`}</p> : null}
+      {commits?.length === 0 ? (
+        <p className="muted">{t`No chunks committed yet: approve a chunk to see it here.`}</p>
+      ) : null}
       <ol className="history-list">
         {commits?.map((commit) => (
           <li key={commit.sha} className="history-commit">
@@ -77,15 +76,15 @@ export function HistoryPanel() {
               <div>
                 <strong>{commit.title}</strong>{" "}
                 {commit.reverted === "none" ? null : (
-                  <span className="badge">{commit.reverted === "all" ? "reverted" : "partly reverted"}</span>
+                  <span className="badge">{commit.reverted === "all" ? t`reverted` : t`partly reverted`}</span>
                 )}
                 <div className="muted history-meta">
-                  <code>{commit.sha.slice(0, 7)}</code> · {new Date(commit.date).toLocaleString()}
+                  <code>{commit.sha.slice(0, 7)}</code> · {new Date(commit.date).toLocaleString(formatLocale())}
                 </div>
               </div>
               <RevertButton
-                label="Revert chunk"
-                name={`Revert “${commit.title}”`}
+                label={t`Revert chunk`}
+                name={t`Revert “${commit.title}”`}
                 disabled={isBusy || commit.reverted === "all"}
                 isConfirming={confirming?.sha === commit.sha && confirming.file === undefined}
                 onAsk={() => setConfirming({ sha: commit.sha })}
@@ -101,8 +100,8 @@ export function HistoryPanel() {
                   </span>
                   <span className="history-path">{file.path}</span>
                   <RevertButton
-                    label="Revert"
-                    name={`Revert ${file.path} in “${commit.title}”`}
+                    label={t`Revert`}
+                    name={t`Revert ${file.path} in “${commit.title}”`}
                     disabled={isBusy || file.reverted}
                     isConfirming={confirming?.sha === commit.sha && confirming.file === file.path}
                     onAsk={() => setConfirming({ sha: commit.sha, file: file.path })}
@@ -141,12 +140,8 @@ function RevertButton({ label, name, disabled, isConfirming, onAsk, onCancel, on
   }
   return (
     <span className="history-confirm">
-      <button type="button" className="primary" disabled={disabled} onClick={onConfirm}>
-        Confirm revert
-      </button>
-      <button type="button" className="ghost" onClick={onCancel}>
-        Cancel
-      </button>
+      <button type="button" className="primary" disabled={disabled} onClick={onConfirm}>{t`Confirm revert`}</button>
+      <button type="button" className="ghost" onClick={onCancel}>{t`Cancel`}</button>
     </span>
   );
 }

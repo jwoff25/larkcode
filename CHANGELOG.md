@@ -8,6 +8,11 @@ project uses [semantic versioning](https://semver.org/) (before 1.0, minor versi
 ### Added
 
 - Files a chunk creates are tagged "new" on their tabs in Changes and in the Code panel's file tree.
+- Japanese. LarkCode's menus, messages, prompts and command line can be shown in Japanese or English. It starts in your
+  computer's language; change it in Settings, in the app's Language menu or with `larkcode language`.
+- A conversation language for each project: what the models answer in, and write the designs, plans, explanations,
+  quizzes and code comments in. It is LarkCode's own language unless you change it in Settings or with
+  `larkcode config set language`.
 
 ## [0.2.0] - 2027-01-01
 

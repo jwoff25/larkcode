@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import { estimateTokens, type ModelProvider } from "@larkcode/providers";
 import {
   type AnswerKey,
@@ -152,8 +153,8 @@ export async function writeChunk(
       preparing(source);
       narrate(
         isApproved
-          ? "You approved this chunk before going back, and nothing before it has changed, so here it is as you left it."
-          : "I'd already written and checked this chunk, and nothing before it has changed, so it's ready now.",
+          ? t`You approved this chunk before going back, and nothing before it has changed, so here it is as you left it.`
+          : t`I'd already written and checked this chunk, and nothing before it has changed, so it's ready now.`,
       );
       sha = prefetched.appliedSha;
     } else {
@@ -193,7 +194,7 @@ export async function writeChunk(
     // After a rejection and a step back, the planned code may be the very approach the user turned down.
     if (!(await repeatsRejected(git, sha, planChunk.attempts, planChunk.files))) appliedSha = sha;
     else {
-      narrate("The planned code for this chunk is the approach you turned down, so I'm writing a different one.");
+      narrate(t`The planned code for this chunk is the approach you turned down, so I'm writing a different one.`);
       explaining.stop();
       writtenSha = undefined;
       source = "alternative";
@@ -549,7 +550,7 @@ function stageShas(answerKey: AnswerKey, plan: Plan, index: number): { expectedS
   const previous = index === 0 ? answerKey.baseSha : answerKey.stages[index - 1]?.sha;
   if (answerKey.stages.length !== plan.chunks.length || !stage || previous === undefined) {
     throw new LarkCodeError(
-      'answer-key.json and plan.json don\'t match (one stage per chunk is expected). Run "larkcode back" to the plan, then "larkcode plan --feedback <changes>" to rewrite it.',
+      t`answer-key.json and plan.json don't match (one stage per chunk is expected). Run "larkcode back" to the plan, then "larkcode plan --feedback <changes>" to rewrite it.`,
     );
   }
   return { expectedSha: previous, stageSha: stage.sha };

@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import { type ModelProvider, ProviderRequestError } from "@larkcode/providers";
 import {
   type Budget,
@@ -397,9 +398,7 @@ async function untilTimeIsUp(
   } catch (err) {
     if (!limit.isUp) throw err;
     narrateOpen(
-      `The chunk passes its build and tests, and its reviews have had their time, so here it is. ${
-        handOver.open || "They hadn't finished, so look at it yourself when you try it."
-      }`,
+      t`The chunk passes its build and tests, and its reviews have had their time, so here it is. ${handOver.open || t`They hadn't finished, so look at it yourself when you try it.`}`,
     );
     return handOver.sha;
   }
@@ -533,7 +532,9 @@ async function reviewedDesign(context: LimitedContext, written: CheckedChunk): P
   const { limit } = context;
   const found = await limit.firstLook((signal) => firstDesignLook(context, written, signal));
   if (found !== undefined) return found;
-  narrateOpen("The design review took too long to look at this chunk, so check how it looks yourself when you try it.");
+  narrateOpen(
+    t`The design review took too long to look at this chunk, so check how it looks yourself when you try it.`,
+  );
   return NOTHING_TO_FIX;
 }
 
@@ -571,8 +572,7 @@ function projectBeforeChunk(
 
 function narrateDesignIssues(issues: readonly string[]): void {
   narrate(
-    `The design review found ${issues.length === 1 ? "one thing" : `${issues.length} things`} to fix in this ` +
-      `chunk. I'm sending them back to the chunker:\n${issues.map((issue) => `- ${headline(issue)}`).join("\n")}`,
+    t`The design review found ${issues.length === 1 ? t`one thing` : t`${issues.length} things`} to fix in this chunk. I'm sending them back to the chunker:\n${issues.map((issue) => `- ${headline(issue)}`).join("\n")}`,
   );
 }
 
@@ -583,7 +583,9 @@ function headline(issue: string): string {
 
 /** Why a review's fixes were dropped, to follow "The fixes". */
 function whyDropped(err: LarkCodeError): string {
-  return err.cause instanceof ProviderRequestError ? `couldn't be finished (${err.message})` : "didn't pass the checks";
+  return err.cause instanceof ProviderRequestError
+    ? t`couldn't be finished (${err.message})`
+    : t`didn't pass the checks`;
 }
 
 /**
@@ -615,7 +617,7 @@ async function fixedAfterReview(
     handOver.open = stillOpen(issues);
     const fixed = await fixReviewed(checked, written, issues);
     if (isOnlyDesign && (await hasSameFiles(context.git, fixed.sha, written.sha))) {
-      narrateOpen(`The chunker found nothing to change in this chunk for the design review. ${stillOpen(issues)}`);
+      narrateOpen(t`The chunker found nothing to change in this chunk for the design review. ${stillOpen(issues)}`);
       return written.sha;
     }
     handOver.sha = fixed.sha;
@@ -623,38 +625,38 @@ async function fixedAfterReview(
     const left = await remaining(fixed.sha);
     if (left.length === 0) return fixed.sha;
     handOver.open = stillOpen(left);
-    narrate("The reviews still find problems after the fixes, so the chunker gets one more try at those.");
+    narrate(t`The reviews still find problems after the fixes, so the chunker gets one more try at those.`);
     let kept = fixed;
     try {
       const last = await fixReviewed(checked, fixed, [...left, LAST_FIX_NOTE]);
       const worse = last.sha === fixed.sha ? [] : await spoiled(last.sha);
       if (worse.length === 0) return last.sha;
       if (canGoBack()) {
-        narrate("The last fixes made the page look worse, so the chunker tries them once more on the version before.");
+        narrate(t`The last fixes made the page look worse, so the chunker tries them once more on the version before.`);
         const again = await fixReviewed(checked, fixed, [...left, avoiding(worse), LAST_FIX_NOTE]);
         if (again.sha !== fixed.sha && (await spoiled(again.sha)).length === 0) return again.sha;
-        narrateOpen(`Those fixes didn't help either, so I kept the version before them. ${stillOpen(left)}`);
+        narrateOpen(t`Those fixes didn't help either, so I kept the version before them. ${stillOpen(left)}`);
         return fixed.sha;
       }
       kept = last;
       handOver.sha = last.sha;
       handOver.open = stillOpen(worse);
-      narrate("The last fixes made the page look worse, so the chunker puts that right.");
+      narrate(t`The last fixes made the page look worse, so the chunker puts that right.`);
       const repaired = await fixReviewed(checked, last, designFixIssues(worse));
       // A small repair can take the page apart too, and nothing else looks at it before the user does.
       if (repaired.sha !== last.sha && (await spoiled(repaired.sha)).length === 0) return repaired.sha;
-      narrateOpen(`That didn't put it right, so I kept the version before it. ${stillOpen(worse)}`);
+      narrateOpen(t`That didn't put it right, so I kept the version before it. ${stillOpen(worse)}`);
       return last.sha;
     } catch (err) {
       if (!(err instanceof LarkCodeError) || context.signal?.aborted) throw err;
       narrateOpen(
-        `The last fixes ${whyDropped(err)}, so I kept the version before them. ${kept === fixed ? stillOpen(left) : ""}`,
+        t`The last fixes ${whyDropped(err)}, so I kept the version before them. ${kept === fixed ? stillOpen(left) : ""}`,
       );
       return kept.sha;
     }
   } catch (err) {
     if (!(err instanceof LarkCodeError) || context.signal?.aborted) throw err;
-    narrateOpen(`The fixes ${whyDropped(err)}, so you get the chunk as it was before them. ${stillOpen(issues)}`);
+    narrateOpen(t`The fixes ${whyDropped(err)}, so you get the chunk as it was before them. ${stillOpen(issues)}`);
     return written.sha;
   }
 }
@@ -677,7 +679,7 @@ async function reviewedLogic(
   } catch (err) {
     if (!(err instanceof LarkCodeError) || context.signal?.aborted) throw err;
     narrateOpen(
-      `The fixes for the logic review ${whyDropped(err)}, so you get the chunk as it was before them. ${stillOpen(issues)}`,
+      t`The fixes for the logic review ${whyDropped(err)}, so you get the chunk as it was before them. ${stillOpen(issues)}`,
     );
     return written;
   }
@@ -708,8 +710,7 @@ async function logicIssues(
   );
   if (issues.length > 0) {
     narrate(
-      `The logic review found ${issues.length === 1 ? "a problem" : `${issues.length} problems`} in this chunk, ` +
-        `which I'm sending back to the chunker:\n${issues.map((issue) => `- ${headline(issue)}`).join("\n")}`,
+      t`The logic review found ${issues.length === 1 ? t`a problem` : t`${issues.length} problems`} in this chunk, which I'm sending back to the chunker:\n${issues.map((issue) => `- ${headline(issue)}`).join("\n")}`,
     );
   }
   return issues;

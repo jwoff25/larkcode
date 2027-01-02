@@ -1,10 +1,11 @@
 import { extname } from "node:path";
+import { type Language, msg, textOf, translator } from "@larkcode/i18n";
 import { type DesignSystem, hexToRgb } from "@larkcode/schema";
 import { isNearAny } from "./page-audit.js";
 import { WEB_EXTENSIONS } from "./ui-skills.js";
 
 /** The heading of the design system inside the HLD's design direction (see `renderDesignSystem`). */
-export const DESIGN_SYSTEM_HEADING = "### Design system";
+export const DESIGN_SYSTEM_HEADING = msg("### Design system");
 
 /**
  * How the planner picks the design system: a real component kit and a set of tokens every chunk builds from, so the
@@ -32,26 +33,27 @@ export const DESIGN_REFERENCE_RULE =
   "from which reference.";
 
 /** The design system as Markdown, for the HLD's design direction. */
-export function renderDesignSystem(system: DesignSystem): string {
+export function renderDesignSystem(system: DesignSystem, language: Language = "en"): string {
+  const say = translator(language);
   const colors = [
-    "| Colour | Hex | Role | Scheme |",
+    say`| Colour | Hex | Role | Scheme |`,
     "| --- | --- | --- | --- |",
     ...system.colors.map((c) => `| ${c.name} | \`${c.hex}\` | ${c.role} | ${c.scheme} |`),
   ].join("\n");
   const fonts = [
-    `heading ${system.fonts.heading}`,
-    `body ${system.fonts.body}`,
-    ...(system.fonts.mono === null ? [] : [`monospace ${system.fonts.mono}`]),
+    say`heading ${system.fonts.heading}`,
+    say`body ${system.fonts.body}`,
+    ...(system.fonts.mono === null ? [] : [say`monospace ${system.fonts.mono}`]),
   ].join(", ");
   return [
-    DESIGN_SYSTEM_HEADING,
-    `**Kit:** ${system.kit}`,
+    textOf(DESIGN_SYSTEM_HEADING, language),
+    say`**Kit:** ${system.kit}`,
     colors,
     [
-      `- **Fonts:** ${fonts}`,
-      `- **Type scale:** ${system.typeScale.join(", ")} px`,
-      `- **Spacing:** ${system.spacing.join(", ")} px`,
-      `- **Corner radius:** ${system.radius.join(", ")} px`,
+      say`- **Fonts:** ${fonts}`,
+      say`- **Type scale:** ${system.typeScale.join(", ")} px`,
+      say`- **Spacing:** ${system.spacing.join(", ")} px`,
+      say`- **Corner radius:** ${system.radius.join(", ")} px`,
     ].join("\n"),
   ].join("\n\n");
 }

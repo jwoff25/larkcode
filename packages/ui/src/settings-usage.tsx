@@ -1,5 +1,8 @@
+import { formatLocale, t, textOf } from "@larkcode/i18n";
 import type { TokenUsageView } from "@larkcode/rpc";
+import { ROLE_LABELS } from "@larkcode/schema";
 import { useEffect, useRef, useState } from "react";
+import { rich } from "./rich.js";
 import { useSessionContext } from "./session-context.js";
 
 type Totals = TokenUsageView["total"];
@@ -32,32 +35,29 @@ export function TokenUsageSection() {
 
   return (
     <fieldset>
-      <legend>Token use</legend>
+      <legend>{t`Token use`}</legend>
       {error ? <p className="error">{error}</p> : null}
-      {usage === undefined && !error ? <p className="muted">Reading the log...</p> : null}
-      {usage?.total.calls === 0 ? <p className="muted">No model calls yet in this project.</p> : null}
+      {usage === undefined && !error ? <p className="muted">{t`Reading the log...`}</p> : null}
+      {usage?.total.calls === 0 ? <p className="muted">{t`No model calls yet in this project.`}</p> : null}
       {usage && usage.total.calls > 0 ? (
         <>
-          <p className="muted">
-            Every model call since {formatDate(usage.since)}. Cached input is what the provider's prompt cache served,
-            which costs a fraction of the rest.
-          </p>
+          <p className="muted">{rich`Every model call since ${formatDate(usage.since)}. Cached input is what the provider's prompt cache served, which costs a fraction of the rest.`}</p>
           <div className="md-table-wrap">
             <table className="md-table token-usage">
               <thead>
                 <tr>
-                  <th>Role</th>
-                  <th>Calls</th>
-                  <th>Input</th>
-                  <th>Cached</th>
-                  <th>Output</th>
+                  <th>{t`Role`}</th>
+                  <th>{t`Calls`}</th>
+                  <th>{t`Input`}</th>
+                  <th>{t`Cached`}</th>
+                  <th>{t`Output`}</th>
                 </tr>
               </thead>
               <tbody>
                 {usage.byRole.map((row) => (
-                  <UsageRow key={row.role} label={row.role} totals={row} />
+                  <UsageRow key={row.role} label={textOf(ROLE_LABELS[row.role])} totals={row} />
                 ))}
-                <UsageRow label="Total" totals={usage.total} />
+                <UsageRow label={t`Total`} totals={usage.total} />
               </tbody>
             </table>
           </div>
@@ -87,5 +87,5 @@ export function formatTokens(count: number): string {
 }
 
 function formatDate(iso: string | undefined): string {
-  return iso === undefined ? "the start" : new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
+  return iso === undefined ? t`the start` : new Date(iso).toLocaleDateString(formatLocale(), { dateStyle: "medium" });
 }

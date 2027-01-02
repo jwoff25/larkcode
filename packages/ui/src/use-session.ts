@@ -1,3 +1,4 @@
+import { setLanguage, t, textOf } from "@larkcode/i18n";
 import type {
   ActionResult,
   BigRequestChange,
@@ -63,6 +64,8 @@ export type AppRequestMethod =
   | "app.removeApiKey"
   | "app.exportLayout"
   | "app.importLayout"
+  | "app.language"
+  | "app.setLanguage"
   | "app.chatGptStatus"
   | "app.signInToChatGpt"
   | "app.cancelChatGptSignIn"
@@ -297,6 +300,14 @@ export function useSession(
       ),
       client.on("session.updated", ({ view: updated }) => setView(updated)),
       client.on("session.question", (pending) => setQuestion(pending)),
+      client.on("app.languageChanged", ({ language }) => {
+        setLanguage(language);
+        // The project's view has text from the main process in it, such as what comes next.
+        void client.call("session.getView", {}).then(
+          (fresh) => setView((shown) => shown && fresh),
+          () => undefined,
+        );
+      }),
       client.on("app.menuCommand", ({ command }) => menuCommandRef.current(command)),
     ];
     let isCurrent = true;
@@ -376,7 +387,7 @@ export function useSession(
    */
   const open = async (call: () => Promise<SessionView | null>, inThisWindow = false): Promise<void> => {
     if (!view || inThisWindow) {
-      await perform("Opening the project", async () => showProject(await call()), false);
+      await perform(t`Opening the project`, async () => showProject(await call()), false);
       return;
     }
     setError(undefined);
@@ -406,7 +417,7 @@ export function useSession(
       ),
     chat: (message, mode, { attachments = [], code } = {}) =>
       perform(
-        mode === "plan" ? "Planning" : mode === "explain" ? "Explaining" : "Thinking",
+        mode === "plan" ? t`Planning` : mode === "explain" ? t`Explaining` : t`Thinking`,
         async () => {
           const result = await client.call("session.chat", {
             message,
@@ -426,11 +437,11 @@ export function useSession(
     runConversationCommand: (command) =>
       command.name === "compact"
         ? controls.run(
-            "Compacting the conversation",
+            t`Compacting the conversation`,
             "session.compactChat",
             command.focus === undefined ? {} : { focus: command.focus },
           )
-        : controls.run("Clearing the conversation", "session.clearChat", {}),
+        : controls.run(t`Clearing the conversation`, "session.clearChat", {}),
     queueConversationCommand: (text, mode, command) => enqueue({ text, mode, attachments: [], command }),
     unqueueMessage: (id) => {
       const item = queueRef.current.find((queued) => queued.id === id);
@@ -439,7 +450,7 @@ export function useSession(
     },
     resumeQueue: () => setQueuePaused(false),
     takeOffer: (turnId, choice) => {
-      const label = OFFER_CHOICE_LABELS[choice];
+      const label = textOf(OFFER_CHOICE_LABELS[choice]);
       return perform(
         label,
         async () => {
@@ -454,7 +465,7 @@ export function useSession(
     checkModels: async () => {
       let results: ModelCheckView[] | undefined;
       await perform(
-        "Testing the models",
+        t`Testing the models`,
         async () => {
           results = await client.call("session.checkModels", {});
         },

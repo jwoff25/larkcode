@@ -1,13 +1,15 @@
+import { type Message, msg, t, textOf } from "@larkcode/i18n";
 import type { ChunkFile, QuizQuestionPrompt, QuizRoundView } from "@larkcode/rpc";
 import { chunkName, type QuizQuestion, type QuizResult, type Verdict } from "@larkcode/schema";
 import { type FormEvent, useId, useState } from "react";
 import { InlineMarkdown, Markdown, RichText } from "../chat/markdown.js";
 import { CodeBlock } from "../code-block.js";
+import { rich } from "../rich.js";
 import { useHarness, useSessionContext } from "../session-context.js";
 
-const VERDICT_LABELS: Readonly<Record<Verdict, string>> = {
-  correct: "Right",
-  incorrect: "Not quite",
+const VERDICT_LABELS: Readonly<Record<Verdict, Message>> = {
+  correct: msg("Right"),
+  incorrect: msg("Not quite"),
 };
 
 /** Extensions that say what language a chunk is written in; docs and config don't. */
@@ -25,7 +27,7 @@ export function QuizPanel() {
   if (!quiz || !presented) {
     return (
       <div className="panel">
-        <p className="muted">When a chunk is presented, its quiz appears here.</p>
+        <p className="muted">{t`When a chunk is presented, its quiz appears here.`}</p>
       </div>
     );
   }
@@ -33,14 +35,14 @@ export function QuizPanel() {
   const last = rounds.at(-1);
   const earlier = rounds.slice(0, -1);
   const lang = chunkLanguage(presented.files);
-  const startQuiz = () => void controls.run("Writing the quiz", "session.startQuiz", {});
+  const startQuiz = () => void controls.run(t`Writing the quiz`, "session.startQuiz", {});
   // Only needed when a stopped run left a passed quiz at QUIZ; skipping a passed quiz just moves on.
-  const continueToDecision = () => void controls.run("Moving on", "session.skipQuiz", {});
+  const continueToDecision = () => void controls.run(t`Moving on`, "session.skipQuiz", {});
 
   return (
     <div className="panel quiz doc">
       <header className="doc-head">
-        <p className="doc-eyebrow">Quiz</p>
+        <p className="doc-eyebrow">{t`Quiz`}</p>
         <h2>
           <InlineMarkdown text={chunkName(harness.plan, presented.chunk.id)} />
         </h2>
@@ -48,9 +50,7 @@ export function QuizPanel() {
       {earlier.map((round, i) =>
         round.graded ? (
           <details key={round.questions[0]?.prompt} className="quiz-earlier">
-            <summary>
-              Round {i + 1}: {percent(round.result.score)}
-            </summary>
+            <summary>{rich`Round ${i + 1}: ${percent(round.result.score)}`}</summary>
             <GradedRound questions={round.questions} result={round.result} lang={lang} />
           </details>
         ) : null,
@@ -58,17 +58,12 @@ export function QuizPanel() {
       {last === undefined ? (
         phase === "QUIZ" ? (
           <div className="quiz-intro">
-            <p>
-              A few questions to check you understand the chunk
-              {quiz.mode === "gated" ? `; you need ${percent(quiz.passThreshold)} to go on.` : ". You can skip it."}
-            </p>
-            <button type="button" className="primary" disabled={isBusy} onClick={startQuiz}>
-              Take the quiz
-            </button>
+            <p>{rich`A few questions to check you understand the chunk${quiz.mode === "gated" ? t`; you need ${percent(quiz.passThreshold)} to go on.` : t`. You can skip it.`}`}</p>
+            <button type="button" className="primary" disabled={isBusy} onClick={startQuiz}>{t`Take the quiz`}</button>
           </div>
         ) : (
           <p className="muted">
-            {quiz.mode === "off" ? "Quizzes are off for this project." : "No quiz was taken on this chunk."}
+            {quiz.mode === "off" ? t`Quizzes are off for this project.` : t`No quiz was taken on this chunk.`}
           </p>
         )
       ) : (
@@ -101,11 +96,11 @@ type LastRoundProps = {
 function LastRound({ round, number, passThreshold, lang, canRetry, onRetry, onContinue }: LastRoundProps) {
   const { isBusy } = useHarness();
   return (
-    <section aria-label={`Round ${number}`} className="quiz-round">
-      {number > 1 ? <h3>Round {number}</h3> : null}
+    <section aria-label={t`Round ${number}`} className="quiz-round">
+      {number > 1 ? <h3>{rich`Round ${number}`}</h3> : null}
       {round.reexplanation ? (
         <div className="reexplanation">
-          <h3>What you missed, explained another way</h3>
+          <h3>{t`What you missed, explained another way`}</h3>
           <div className="markdown">
             <Markdown text={round.reexplanation} reflowCode />
           </div>
@@ -118,13 +113,19 @@ function LastRound({ round, number, passThreshold, lang, canRetry, onRetry, onCo
           {canRetry ? (
             <div className="quiz-actions">
               {round.result.passed ? (
-                <button type="button" className="primary" disabled={isBusy} onClick={onContinue}>
-                  Go to your decision
-                </button>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={isBusy}
+                  onClick={onContinue}
+                >{t`Go to your decision`}</button>
               ) : (
-                <button type="button" className="primary" disabled={isBusy} onClick={onRetry}>
-                  New questions
-                </button>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={isBusy}
+                  onClick={onRetry}
+                >{t`New questions`}</button>
               )}
             </div>
           ) : null}
@@ -142,11 +143,9 @@ function ScoreBanner({ result, passThreshold }: { result: QuizResult; passThresh
     <div className={`quiz-score ${result.passed ? "is-passed" : "is-failed"}`}>
       <p>
         <strong>
-          {result.passed ? "Passed" : "Not passed yet"}: {percent(result.score)}
+          {result.passed ? t`Passed` : t`Not passed yet`}: {percent(result.score)}
         </strong>{" "}
-        <span className="muted">
-          ({right} of {result.answers.length} right; {percent(passThreshold)} passes)
-        </span>
+        <span className="muted">{rich`(${right} of ${result.answers.length} right; ${percent(passThreshold)} passes)`}</span>
       </p>
       <div className="quiz-meter" aria-hidden="true">
         <span className="quiz-meter-fill" style={{ width: percent(result.score) }} />
@@ -165,7 +164,7 @@ function AnswerForm({ questions, lang }: { questions: readonly QuizQuestionPromp
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!isComplete) return;
-    void controls.run("Grading your answers", "session.submitQuiz", { answers });
+    void controls.run(t`Grading your answers`, "session.submitQuiz", { answers });
   };
   return (
     <form className="quiz-form" onSubmit={submit}>
@@ -185,12 +184,8 @@ function AnswerForm({ questions, lang }: { questions: readonly QuizQuestionPromp
         ))}
       </ol>
       <div className="quiz-actions">
-        <span className="muted">
-          {answered} of {questions.length} answered
-        </span>
-        <button type="submit" className="primary" disabled={isBusy || !isComplete}>
-          Check my answers
-        </button>
+        <span className="muted">{rich`${answered} of ${questions.length} answered`}</span>
+        <button type="submit" className="primary" disabled={isBusy || !isComplete}>{t`Check my answers`}</button>
       </div>
     </form>
   );
@@ -210,9 +205,7 @@ function QuestionInput({ question, number, total, lang, value, disabled, onChang
   const id = useId();
   return (
     <fieldset aria-labelledby={`${id}-prompt`}>
-      <p className="quiz-question-head">
-        Question {number} of {total}
-      </p>
+      <p className="quiz-question-head">{rich`Question ${number} of ${total}`}</p>
       <div id={`${id}-prompt`} className="quiz-prompt">
         <RichText text={question.prompt} reflowCode />
       </div>
@@ -263,7 +256,9 @@ function GradedRound({ questions, result, lang }: GradedRoundProps) {
         return (
           <li key={question.prompt} className={`quiz-question verdict-${answer.verdict}`}>
             <p className="quiz-question-head">
-              <span className={`badge verdict-badge verdict-${answer.verdict}`}>{VERDICT_LABELS[answer.verdict]}</span>
+              <span className={`badge verdict-badge verdict-${answer.verdict}`}>
+                {textOf(VERDICT_LABELS[answer.verdict])}
+              </span>
               <span className="quiz-concept">{question.concept}</span>
             </p>
             <div className="quiz-prompt">
@@ -286,7 +281,7 @@ function GradedRound({ questions, result, lang }: GradedRoundProps) {
                     </span>{" "}
                     <div className="quiz-choice-text">
                       <span className="quiz-choice-tag">
-                        {isPicked ? (isRight ? "Your answer, right" : "Your answer") : "Right answer"}
+                        {isPicked ? (isRight ? t`Your answer, right` : t`Your answer`) : t`Right answer`}
                       </span>
                       <RichText text={choice.text} reflowCode />
                       {isPicked && !isRight ? (

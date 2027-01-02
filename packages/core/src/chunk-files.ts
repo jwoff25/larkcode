@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { PlanChunk } from "@larkcode/schema";
 import { PROJECT_PATHSPEC } from "./chunk-state.js";
 import { fillEnvValues, isEnvFile, readUserFile, rememberEnvValues } from "./env-files.js";
@@ -92,8 +93,7 @@ export async function unapplyChunk(
     .map((t) => t.file);
   if (edited.length > 0 && onEdits === "refuse") {
     throw new LarkCodeError(
-      `You've changed ${edited.join(", ")} since this chunk was presented, and ${action === "back" ? "going back" : "rejecting it"} would undo those changes. ` +
-        `Approve the chunk to keep them, or add --discard-edits (as in "larkcode ${action} --discard-edits") to lose them.`,
+      t`You've changed ${edited.join(", ")} since this chunk was presented, and ${action === "back" ? t`going back` : t`rejecting it`} would undo those changes. Approve the chunk to keep them, or add --discard-edits (as in "larkcode ${action} --discard-edits") to lose them.`,
     );
   }
   for (const target of targets) {
@@ -181,7 +181,7 @@ export async function keepShownFiles(
   const targets = await chunkFileStates(git, chunk);
   const edited = editedSinceShown(targets);
   if (edited.length > 0 && onEdits === "refuse") {
-    throw editedWhileFixing(edited, "Undo your changes to those files first, or approve the chunk to keep them.");
+    throw editedWhileFixing(edited, t`Undo your changes to those files first, or approve the chunk to keep them.`);
   }
   for (const { file, after } of targets.filter((target) => edited.includes(target.file))) {
     await restoreFile(root, git, { file, sha: chunk.appliedSha, exists: after !== undefined });
@@ -198,7 +198,7 @@ export async function checkpointWithout(git: GitHelper, checkpoint: Checkpoint, 
   const targets = await chunkFileStates(git, shown);
   const edited = editedSinceShown(targets);
   if (edited.length > 0) {
-    throw editedWhileFixing(edited, "Undo your changes to those files, then have the chunk written again.");
+    throw editedWhileFixing(edited, t`Undo your changes to those files, then have the chunk written again.`);
   }
   const applied = targets.filter((target) => target.current !== target.before);
   if (applied.length === 0) return checkpoint;
@@ -224,8 +224,7 @@ function editedSinceShown(targets: readonly ChunkFileVersions[]): string[] {
 
 function editedWhileFixing(files: readonly string[], advice: string): LarkCodeError {
   return new LarkCodeError(
-    `You've changed ${files.join(", ")} since this chunk was presented, and the fixed version would overwrite your ` +
-      `changes. ${advice}`,
+    t`You've changed ${files.join(", ")} since this chunk was presented, and the fixed version would overwrite your changes. ${advice}`,
   );
 }
 

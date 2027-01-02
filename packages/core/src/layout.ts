@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { t } from "@larkcode/i18n";
 import { defaultLayoutPreset, type LayoutSetting } from "@larkcode/schema";
 import { LarkCodeError } from "./errors.js";
 import { HarnessStore } from "./store.js";
@@ -17,7 +18,7 @@ export async function readLayout(projectRoot: string): Promise<LayoutSetting> {
 export async function saveLayout(projectRoot: string, layout: LayoutSetting): Promise<void> {
   const store = new HarnessStore(resolve(projectRoot));
   if (!(await store.exists())) {
-    throw new LarkCodeError(`LarkCode isn't set up in ${resolve(projectRoot)}. Set it up in this folder first.`);
+    throw new LarkCodeError(t`LarkCode isn't set up in ${resolve(projectRoot)}. Set it up in this folder first.`);
   }
   const config = await store.readConfig();
   await store.writeConfig({ ...config, layout });

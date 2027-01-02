@@ -1,3 +1,4 @@
+import { LANGUAGES, type Language, translator } from "@larkcode/i18n";
 import type { Message, ModelProvider } from "@larkcode/providers";
 import {
   type Budget,
@@ -118,14 +119,15 @@ export function lldIssues(design: LldDesign, needsDiagrams: boolean): PlanIssue[
 }
 
 /** Renders a Low Level Design as the Markdown in `lld.md`. */
-export function renderLld(design: LldDesign, title: string): string {
+export function renderLld(design: LldDesign, title: string, language: Language = "en"): string {
+  const say = translator(language);
   return [
     `# ${title}`,
-    "_Low Level Design (LLD)_",
-    `## Overview\n\n${design.overview.trim()}`,
-    `## File structure\n\n\`\`\`text\n${design.fileStructure.trim()}\n\`\`\``,
-    renderFigures("## Diagrams", design.diagrams),
-    `## Data schemas\n\n${design.dataSchemas.trim()}`,
+    `_${say`Low Level Design (LLD)`}_`,
+    `${say`## Overview`}\n\n${design.overview.trim()}`,
+    `${say`## File structure`}\n\n\`\`\`text\n${design.fileStructure.trim()}\n\`\`\``,
+    renderFigures(say`## Diagrams`, design.diagrams, language),
+    `${say`## Data schemas`}\n\n${design.dataSchemas.trim()}`,
   ]
     .join("\n\n")
     .concat("\n");
@@ -163,7 +165,8 @@ const RENUMBERING_NOTE =
  */
 export function outlineBehind(design: unknown, lld: string, title: string, plan: Plan): OutlineOutput | undefined {
   const parsed = LldDesignSchema.safeParse(design);
-  if (!parsed.success || renderLld(parsed.data, title) !== lld) return undefined;
+  if (!parsed.success) return undefined;
+  if (!LANGUAGES.some((language) => renderLld(parsed.data, title, language) === lld)) return undefined;
   const chunks = plan.chunks.map(({ status: _status, attempts: _attempts, overBudget: _overBudget, ...chunk }) =>
     OutlinedChunkSchema.safeParse(chunk),
   );

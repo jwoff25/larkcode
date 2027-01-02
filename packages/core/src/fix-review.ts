@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { ModelProvider } from "@larkcode/providers";
 import type { PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
@@ -113,6 +114,7 @@ export function fixReviewer(
   { request, chunk, shownSha, isChange = false }: ReviewedFix,
 ): FixReviewer {
   const work = isChange ? "change" : "fix";
+  const workShown = isChange ? t`change` : t`fix`;
   const { renderPage, reviewer, git } = context;
   let firstPage: Promise<PageCapture[]> | undefined;
   /** The page made for the fix, once the first page turned out not to show it; undefined inside when none can. */
@@ -124,7 +126,7 @@ export function fixReviewer(
     signal: AbortSignal | undefined,
   ): Promise<FixVerdict> => {
     const isOwnPage = after.some(({ state }) => state !== undefined);
-    const { value } = await trackActivity(`Comparing the screen before and after the ${work}`, () =>
+    const { value } = await trackActivity(t`Comparing the screen before and after the ${workShown}`, () =>
       runRole(
         reviewer,
         fixReviewPrompt,
@@ -133,7 +135,7 @@ export function fixReviewer(
           request,
           chunk,
           images: [
-            ...before.map((page) => `${isChange ? "Before the change" : "As the user saw it"}${placeOf(page)}`),
+            ...before.map((page) => `${isChange ? `Before the change` : `As the user saw it`}${placeOf(page)}`),
             ...after.map((page) => `After the ${work}${placeOf(page)}`),
           ],
           isSame: looksTheSame(before, after),
@@ -154,7 +156,7 @@ export function fixReviewer(
       const before = await firstPage;
       const after = (await openPreview(looking, renderPage, sha)) ?? [];
       if (after.length === 0) {
-        if (isChange) narrate("I don't know how to open this project's page, so nobody has looked at the screen yet.");
+        if (isChange) narrate(t`I don't know how to open this project's page, so nobody has looked at the screen yet.`);
         return [];
       }
       const measured = newlyMeasured(before, after);
@@ -170,7 +172,7 @@ export function fixReviewer(
     let after: PageCapture[];
     if (ownPage === undefined) {
       const address = context.preview?.url ?? "index.html";
-      const opened = await trackActivity("Preparing the screen you spoke of", () =>
+      const opened = await trackActivity(t`Preparing the screen you spoke of`, () =>
         openStates(looking, renderPage, { writer: reviewer, git, sha, chunk, files, address, request, signal }),
       );
       const before = opened ? await captureStates(looking, renderPage, shownSha, opened.preview) : [];
@@ -183,7 +185,7 @@ export function fixReviewer(
     if (after.length === 0 || ownPage.before.length === 0) return [];
     const verdict = await compare(ownPage.before, after, signal);
     if (verdict.verdict === "not_shown" && isFirstLook) {
-      narrate(`Pictures of the screen can't show whether this ${work} works, so try it yourself.`);
+      narrate(t`Pictures of the screen can't show whether this ${workShown} works, so try it yourself.`);
     }
     return [...newlyMeasured(ownPage.before, after), ...problemsOf(verdict)];
   };
@@ -195,7 +197,7 @@ export function fixReviewer(
     } catch (err) {
       if (signal?.aborted) throw err;
       const why = err instanceof LarkCodeError ? `: ${err.message.split("\n")[0]}` : "";
-      narrate(`I couldn't compare the screen before and after this ${work}, so only its tests ran${why}`);
+      narrate(t`I couldn't compare the screen before and after this ${workShown}, so only its tests ran${why}`);
       return [];
     }
   };
@@ -204,9 +206,9 @@ export function fixReviewer(
 export function problemsOf({ verdict, stillWrong, worse }: FixVerdict): string[] {
   return [
     ...(verdict === "not_fixed"
-      ? [`What the user said is still wrong on the screen. ${stillWrong || "Nothing about it changed."}`]
+      ? [t`What the user said is still wrong on the screen. ${stillWrong || t`Nothing about it changed.`}`]
       : []),
-    ...worse.map(({ problem, fix }) => `The fix made this worse: ${problem} Fix: ${fix}`),
+    ...worse.map(({ problem, fix }) => t`The fix made this worse: ${problem} Fix: ${fix}`),
   ];
 }
 

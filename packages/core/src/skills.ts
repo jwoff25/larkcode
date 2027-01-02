@@ -1,5 +1,6 @@
 import { readdir, readFile, realpath } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
+import { t } from "@larkcode/i18n";
 import { type SkillFrontMatter, SkillFrontMatterSchema } from "@larkcode/schema";
 import { parse as parseYaml } from "yaml";
 import { BUILTIN_SKILL_FILES } from "./builtin-skills.generated.js";
@@ -95,24 +96,24 @@ export async function discoverSkills(projectRoot: string, options: DiscoverSkill
       const text = await readOptional(file);
       if (text === undefined) continue;
       if (skillRoot.scope === "project" && !isInside(root, await realpath(file))) {
-        problems.push(`${showPath(file, options.home)} links outside the project, so it was left out.`);
+        problems.push(t`${showPath(file, options.home)} links outside the project, so it was left out.`);
         continue;
       }
       const parsed = parseSkillFile(text, folder);
       if (!parsed.ok) {
-        problems.push(`${showPath(file, options.home)} was left out: ${parsed.error}`);
+        problems.push(t`${showPath(file, options.home)} was left out: ${parsed.error}`);
         continue;
       }
       const { name, description } = parsed.frontMatter;
       const existing = skills.find((s) => s.name === name);
       if (existing) {
         problems.push(
-          `${showPath(file, options.home)} is hidden by the skill of the same name in ${existingPlace(existing, options.home)}.`,
+          t`${showPath(file, options.home)} is hidden by the skill of the same name in ${existingPlace(existing, options.home)}.`,
         );
         continue;
       }
       if (skills.length >= MAX_LISTED_SKILLS) {
-        problems.push(`${showPath(file, options.home)} was left out: only ${MAX_LISTED_SKILLS} skills are listed.`);
+        problems.push(t`${showPath(file, options.home)} was left out: only ${MAX_LISTED_SKILLS} skills are listed.`);
         continue;
       }
       skills.push({ name, description, scope: skillRoot.scope, dir, file });
@@ -148,18 +149,18 @@ export function builtinSkills(): BuiltinSkill[] {
  */
 export function parseSkillFile(text: string, folder: string): ParsedSkillFile {
   const match = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text);
-  if (!match) return { ok: false, error: "it has no front matter (a block between --- lines at the top)." };
+  if (!match) return { ok: false, error: t`it has no front matter (a block between --- lines at the top).` };
   let data: unknown;
   try {
     data = parseYaml(match[1] ?? "");
   } catch (err) {
-    return { ok: false, error: `its front matter isn't valid YAML: ${errorMessage(err)}` };
+    return { ok: false, error: t`its front matter isn't valid YAML: ${errorMessage(err)}` };
   }
   const fields = typeof data === "object" && data !== null ? data : {};
   const parsed = SkillFrontMatterSchema.safeParse({ name: folder, ...fields });
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
-    return { ok: false, error: `${issue?.path.join(".") || "front matter"}: ${issue?.message ?? "invalid"}.` };
+    return { ok: false, error: `${issue?.path.join(".") || t`front matter`}: ${issue?.message ?? "invalid"}.` };
   }
   return { ok: true, frontMatter: parsed.data, body: text.slice(match[0].length).trim() };
 }
@@ -168,7 +169,7 @@ export function parseSkillFile(text: string, folder: string): ParsedSkillFile {
 export async function readSkillBody(skill: Skill): Promise<string> {
   const body = skill.scope === "builtin" ? skill.body : await diskSkillBody(skill);
   return body.length > MAX_SKILL_BODY_CHARS
-    ? `${body.slice(0, MAX_SKILL_BODY_CHARS)}\n[... the rest of ${SKILL_FILE} was cut]`
+    ? t`${body.slice(0, MAX_SKILL_BODY_CHARS)}\n[... the rest of ${SKILL_FILE} was cut]`
     : body;
 }
 

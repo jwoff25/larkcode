@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { ModelProvider } from "@larkcode/providers";
 import { z } from "zod";
 import { narrate } from "./activity.js";
@@ -156,8 +157,7 @@ export async function runFilesRole<TInput, TOutput extends FilesReply>(
   }
   if (failed.length > 0) {
     narrate(
-      `Some edits to ${failed.map((file) => `\`${file.path}\``).join(", ")} didn't match the file, so I'm asking for those ` +
-        "edits again.",
+      t`Some edits to ${failed.map((file) => `\`${file.path}\``).join(", ")} didn't match the file, so I'm asking for those edits again.`,
     );
     const again = await runRole(provider, correctionPrompt(prompt, value, failed), input, roleOptions);
     const resend = new Map(again.value.files.map((change) => [change.path, change]));

@@ -76,6 +76,7 @@
 packages/
   core/        # engine, state machine, store, git, roles, prompts
   providers/   # ModelProvider interface + adapters
+  i18n/        # the languages of LarkCode's own text, and the Japanese catalogue
   schema/      # zod schemas + JSON Schema export for the state files & RPC
   rpc/         # transport-agnostic RPC protocol (IPC now, WebSocket later)
   cli/         # `larkcode` binary
@@ -1057,6 +1058,27 @@ rewrites only those fields (mode, checks and layout stay as on disk) and returns
 fields first (`parseSettingsForm`) and marks each invalid one. Changes take effect at the next step that reads them; a
 custom base URL still asks before receiving a key. Mode isn't edited: it only picks the starting preset and default
 layout.
+
+### Languages
+
+Two settings decide what language the user reads (English and Japanese so far):
+
+- **System language:** LarkCode's own text: menus, buttons, messages, questions, the command line. One for the whole
+  app, saved in `preferences.json` in the user's LarkCode folder (`PreferenceStore`), which the app and the command line
+  share; without one, the computer's language. Changed in Settings, in the app's Language menu or with
+  `larkcode language`. RPC `app.language` and `app.setLanguage`; `app.languageChanged` tells every open window, which
+  draws itself again. The page asks for the language before it draws anything.
+- **Conversation language:** `language` in the project's `config.json`; absent means the system language. The models
+  answer in it, and write designs, plans, explanations, quizzes, manual tests and code comments in it.
+  `withConversationLanguage` adds a rule to every role's system prompt (`guidedProviders`), read again for each request.
+  The headings LarkCode itself puts in `spec.md` and `lld.md` follow it too (`conversationLanguage`). A project with no
+  language of its own, in an English LarkCode, gets no rule, so its prompts are as they were.
+
+`@larkcode/i18n` keys the catalogue by the English text: t`Approved **${title}**.` looks up `Approved **{0}**.`, so the
+source stays readable and a missing translation shows English. `ja.test.ts` reads every package's source and fails for a
+text with no translation, or a translation whose text is gone. Prompts, tool results, logs, checkpoint messages and the
+plugin's hook output are read by models or programs, and stay in English. A document keeps the language it was written
+in, so code that looks for a heading accepts it in every language (`everyForm`).
 
 ### The chat panel
 

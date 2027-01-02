@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { type Message, msg, t, textOf } from "@larkcode/i18n";
 import type { Chunk, EditCategory, Plan, PlanChunk, Proposal, Review, ReviewItem } from "@larkcode/schema";
 import { narrate, trackActivity } from "./activity.js";
 import { applyChunk } from "./chunk-files.js";
@@ -48,11 +49,10 @@ export async function reviewEdits(options: {
     editsSha,
     options: options.reconcile,
   });
-  const hunks = await trackActivity("Reading your edits", async () => {
+  const hunks = await trackActivity(t`Reading your edits`, async () => {
     const paths = await git.changedFiles(chunk.appliedSha, editsSha, PROJECT_PATHSPEC);
     narrate(
-      `You changed ${paths.length === 1 ? "1 file" : `${paths.length} files`} after the chunk was shown, so I'm ` +
-        "checking what each edit means for the rest of the plan before moving on.",
+      t`You changed ${paths.length === 1 ? t`1 file` : t`${paths.length} files`} after the chunk was shown, so I'm checking what each edit means for the rest of the plan before moving on.`,
     );
     const diffs = await Promise.all(
       paths.map(async (file) => ({ file, patch: await git.diff(chunk.appliedSha, editsSha, [file]) })),
@@ -86,12 +86,14 @@ export async function answerReviewItem(
   options: ReconcileOptions,
 ): Promise<Review> {
   if (typeof answer !== "string" && answer.text.trim() === "") {
-    throw new LarkCodeError(`Say what item ${itemNumber} is: the answer is blank.`);
+    throw new LarkCodeError(t`Say what item ${itemNumber} is: the answer is blank.`);
   }
-  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "record a review answer");
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), t`record a review answer`);
   const { context, review, item } = await openItem(projectRoot, itemNumber, options);
   if (item.category !== "ambiguous") {
-    throw new LarkCodeError(`Item ${itemNumber} isn't a question: LarkCode already classified it as ${item.category}.`);
+    throw new LarkCodeError(
+      t`Item ${itemNumber} isn't a question: LarkCode already classified it as ${item.category}.`,
+    );
   }
   if (
     answer === "early-work" &&
@@ -99,8 +101,7 @@ export async function answerReviewItem(
     laterChunks(context.plan, context.index).length === 0
   ) {
     throw new LarkCodeError(
-      `Item ${itemNumber} can't be work from a later chunk: no chunk after ${context.planChunk.id} is still to do. ` +
-        `Answer with another kind: ${EDIT_CATEGORIES.filter((c) => c !== "early-work").join(", ")}.`,
+      t`Item ${itemNumber} can't be work from a later chunk: no chunk after ${context.planChunk.id} is still to do. Answer with another kind: ${EDIT_CATEGORIES.filter((c) => c !== "early-work").join(", ")}.`,
     );
   }
   const resolved =
@@ -143,28 +144,30 @@ export async function decideReviewItem(
   decision: "accept" | "reject",
   options: SessionOptions = {},
 ): Promise<Review> {
-  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "change a review item");
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), t`change a review item`);
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
   const cursor = await store.readCursor();
-  requirePhase(cursor, ["RECONCILE"], "decide on a review item");
+  requirePhase(cursor, ["RECONCILE"], t`decide on a review item`);
   const plan = await store.readPlan();
   const { planChunk } = currentChunk(plan, cursor);
   const review = await store.readReview(planChunk.id);
   const item = itemAt(review, itemNumber);
   if (item.category !== "bug" && item.category !== "partial") {
     throw new LarkCodeError(
-      `Item ${itemNumber} is ${CATEGORY_NAMES_WITH_QUESTION[item.category]}; there is nothing to accept or reject.`,
+      t`Item ${itemNumber} is ${textOf(CATEGORY_NAMES_WITH_QUESTION[item.category])}; there is nothing to accept or reject.`,
     );
   }
   if (item.decision !== "pending") {
-    throw new LarkCodeError(`Item ${itemNumber} is already ${item.decision}.`);
+    throw new LarkCodeError(
+      t`Item ${itemNumber} is already ${item.decision === "accepted" ? t`accepted` : t`rejected`}.`,
+    );
   }
   if (decision === "accept") {
     const proposal = item.category === "bug" ? item.fix : item.completion;
     if (!proposal) {
       throw new LarkCodeError(
-        `LarkCode has no change to offer for item ${itemNumber}. Fix it yourself if you like, then run "larkcode review reject ${itemNumber}" to go on.`,
+        t`LarkCode has no change to offer for item ${itemNumber}. Fix it yourself if you like, then run "larkcode review reject ${itemNumber}" to go on.`,
       );
     }
     await applyProposal(root, new GitHelper(root, { signal: options.signal }), review.editsSha, proposal, itemNumber);
@@ -175,9 +178,9 @@ export async function decideReviewItem(
   return updated;
 }
 
-const CATEGORY_NAMES_WITH_QUESTION: Readonly<Record<ReviewItem["category"], string>> = {
+const CATEGORY_NAMES_WITH_QUESTION: Readonly<Record<ReviewItem["category"], Message>> = {
   ...CATEGORY_NAMES,
-  ambiguous: "a question",
+  ambiguous: msg("a question"),
 };
 
 /** The 1-based item, or a LarkCodeError naming the valid numbers. */
@@ -185,7 +188,7 @@ function itemAt(review: Review, itemNumber: number): ReviewItem {
   const item = Number.isInteger(itemNumber) ? review.items[itemNumber - 1] : undefined;
   if (!item) {
     throw new LarkCodeError(
-      `There is no item ${itemNumber} in the review; items are numbered 1 to ${review.items.length}.`,
+      t`There is no item ${itemNumber} in the review; items are numbered 1 to ${review.items.length}.`,
     );
   }
   return item;
@@ -199,7 +202,7 @@ async function openItem(
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
   const cursor = await store.readCursor();
-  requirePhase(cursor, ["RECONCILE"], "answer a review question");
+  requirePhase(cursor, ["RECONCILE"], t`answer a review question`);
   const plan = await store.readPlan();
   const { planChunk, index } = currentChunk(plan, cursor);
   const [review, chunk] = await Promise.all([store.readReview(planChunk.id), store.readChunk(planChunk.id)]);
@@ -283,15 +286,14 @@ async function applyProposal(
   });
   if (conflict !== undefined) {
     throw new LarkCodeError(
-      `${conflict} has changed since your edits were reviewed, so LarkCode didn't apply item ${itemNumber}. ` +
-        `Make the change by hand if you want it, then run "larkcode review reject ${itemNumber}".`,
+      t`${conflict} has changed since your edits were reviewed, so LarkCode didn't apply item ${itemNumber}. Make the change by hand if you want it, then run "larkcode review reject ${itemNumber}".`,
     );
   }
 }
 
 /** The note that says which edited files are generated, so the reviewer gets their names instead of their contents. */
 export function generatedNote(paths: readonly string[]): string {
-  const shown = paths.length > 3 ? `${paths.slice(0, 3).join(", ")} and ${paths.length - 3} more` : paths.join(", ");
+  const shown = paths.length > 3 ? t`${paths.slice(0, 3).join(", ")} and ${paths.length - 3} more` : paths.join(", ");
   const verb = paths.length === 1 ? "is" : "are";
-  return `${shown} ${verb} generated (a lockfile, minified code or build output), so the reviewer only sees a one-line summary of ${paths.length === 1 ? "it" : "them"}.`;
+  return t`${shown} ${verb} generated (a lockfile, minified code or build output), so the reviewer only sees a one-line summary of ${paths.length === 1 ? "it" : "them"}.`;
 }

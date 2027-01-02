@@ -1,3 +1,4 @@
+import { type Message, msg, textOf } from "@larkcode/i18n";
 import type { Io } from "./io.js";
 
 /**
@@ -22,10 +23,10 @@ const BOLD = "\u001b[1m";
 const RESET = "\u001b[0m";
 
 /** Text printed to the right of the bird, by bird line. */
-const CAPTION: Readonly<Record<number, string>> = {
-  1: "LarkCode",
-  2: "plans everything, then",
-  3: "teaches you the code",
+const CAPTION: Readonly<Record<number, Message>> = {
+  1: msg("LarkCode"),
+  2: msg("plans everything, then"),
+  3: msg("teaches you the code"),
 };
 
 /** The bird banner as lines, with ANSI colour only when `color` is true. */
@@ -35,7 +36,7 @@ export function birdBanner(options: { color: boolean }): string[] {
     const bird = color ? line.replace(BELLY, `${YELLOW}${BELLY}${RESET}`) : line;
     const caption = CAPTION[index];
     if (caption === undefined) return bird.trimEnd();
-    const text = color && index === 1 ? `${BOLD}${caption}${RESET}` : caption;
+    const text = color && index === 1 ? `${BOLD}${textOf(caption)}${RESET}` : textOf(caption);
     return `${bird}  ${text}`;
   });
 }

@@ -1,3 +1,4 @@
+import { t } from "@larkcode/i18n";
 import type { Command } from "./config.js";
 
 /** The result of `parseCommandLine`: the program and its arguments, or why the text can't be split. */
@@ -29,10 +30,11 @@ export function parseCommandLine(text: string): ParsedCommandLine {
       word = undefined;
     } else word = (word ?? "") + char;
   }
-  if (quote) return { ok: false, error: `A ${quote === '"' ? "double" : "single"} quote isn't closed.` };
+  if (quote)
+    return { ok: false, error: quote === '"' ? t`A double quote isn't closed.` : t`A single quote isn't closed.` };
   if (word !== undefined) words.push(word);
-  if (words.length === 0) return { ok: false, error: "Enter a command." };
-  if (words.some((w) => w === "")) return { ok: false, error: "A command can't have an empty argument." };
+  if (words.length === 0) return { ok: false, error: t`Enter a command.` };
+  if (words.some((w) => w === "")) return { ok: false, error: t`A command can't have an empty argument.` };
   return { ok: true, command: words };
 }
 

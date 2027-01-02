@@ -34,6 +34,7 @@ values before writing.
 | Field                | Meaning                                                                                                                                                                           |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `mode`               | `learn`, `pro` or `custom`: the preset the other settings started from                                                                                                            |
+| `language`           | The conversation language, `en` or `ja`: what the models answer and write in; absent means LarkCode's own language                                                                |
 | `depth`              | `teach` (full explanations) or `brief`                                                                                                                                            |
 | `quiz.mode`          | `off`, `optional` or `gated` (must pass before the next chunk)                                                                                                                    |
 | `quiz.passThreshold` | The share of the quiz to get right to pass, from 0 to 1                                                                                                                           |
@@ -53,6 +54,19 @@ values before writing.
 
 The rest of the state folder (the spec, plan, chunks, reviews and log) is written by LarkCode. Edit `spec.md` freely
 before approving it; leave the JSON files to LarkCode.
+
+## Languages
+
+LarkCode speaks English and Japanese. There are two settings:
+
+- **LarkCode's own language** is for its menus, buttons, messages and command line, in every project. It starts as your
+  computer's language. Change it in **Settings…**, in the app's **Language** menu, or with `larkcode language ja` (`en`,
+  `ja`, or `auto` to follow the computer again). It applies at once.
+- **The conversation language** is what the models answer you in, and write the designs, plans, explanations, quizzes,
+  manual tests and code comments in. It is the same as LarkCode's own language unless you choose another for a project,
+  in **Settings…** or with `larkcode config set language en`.
+
+What is already written, in the chat, the designs or your code, stays in the language it was written in.
 
 ## Instructions and skills
 

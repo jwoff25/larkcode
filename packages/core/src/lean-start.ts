@@ -1,5 +1,12 @@
+import { type Message, msg } from "@larkcode/i18n";
 import { mockSections, type SplitDesign } from "./design-code.js";
+import { everyForm } from "./document-language.js";
 import { UI_SKILLS, WEB_UI_SKILLS } from "./ui-skills.js";
+
+/** What a heading says, in every language a design can be in. */
+function headingNames(heading: Message): string[] {
+  return everyForm(heading).map((form) => form.replace(/^#+ /, ""));
+}
 
 /** A part of the designs a prompt leaves out, for the model to read when it needs it. */
 export interface HeldBackPart {
@@ -15,8 +22,12 @@ type Designs = SplitDesign & { lld: string };
  * entry already names. Any other section stays, also the architecture and the assumptions: those say how parts have to
  * fit together, and a model that isn't shown a requirement seldom asks for it.
  */
-const HELD_BACK_SPEC_SECTIONS: ReadonlySet<string> = new Set(["Background", "Risks", "Checks", "Skills"]);
-const HELD_BACK_LLD_SECTIONS: ReadonlySet<string> = new Set(["File structure", "Diagrams"]);
+const HELD_BACK_SPEC_SECTIONS: ReadonlySet<string> = new Set(
+  [msg("## Background"), msg("## Risks"), msg("## Checks"), msg("## Skills")].flatMap(headingNames),
+);
+const HELD_BACK_LLD_SECTIONS: ReadonlySet<string> = new Set(
+  [msg("## File structure"), msg("## Diagrams")].flatMap(headingNames),
+);
 
 /**
  * `designs` without what the chunk can start without, and those parts: the sections above, and the mocks it doesn't
